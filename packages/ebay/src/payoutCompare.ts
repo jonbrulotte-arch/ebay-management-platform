@@ -80,6 +80,8 @@ export interface CompareResult {
   extra: string[];
   columnDiffs: { column: string; count: number; examples: string[] }[];
   orderMatches: boolean;
+  /** For each eBay data row, the index of the matched row in ours (-1 if none). */
+  matchIndex: number[];
   /** First position where the row sequence differs (eBay row vs ours), if any. */
   firstOrderDifference?: { index: number; ebay: string; ours: string };
 }
@@ -100,6 +102,8 @@ export function comparePayoutReports(
   }
   const pairs: [string[], string[]][] = [];
   const missing: string[] = [];
+  const actualIndex = new Map(actual.map((r, i) => [r, i]));
+  const matchIndex: number[] = [];
   for (const e of expected) {
     const candidates = pool.get(rowKey(e));
     if (candidates?.length) {
@@ -110,8 +114,13 @@ export function comparePayoutReports(
         const score = c.filter((v, j) => v === e[j]).length;
         if (score > bestScore) [best, bestScore] = [i, score];
       });
-      pairs.push([e, candidates.splice(best, 1)[0]!]);
-    } else missing.push(describe(e));
+      const a = candidates.splice(best, 1)[0]!;
+      pairs.push([e, a]);
+      matchIndex.push(actualIndex.get(a)!);
+    } else {
+      missing.push(describe(e));
+      matchIndex.push(-1);
+    }
   }
   const extra = [...pool.values()].flat().map(describe);
 
@@ -150,6 +159,7 @@ export function comparePayoutReports(
       expected.length === actual.length &&
       expected.every((e, i) => rowKey(e) === rowKey(actual[i]!)),
     firstOrderDifference: firstOrderDifference(expected, actual),
+    matchIndex,
   };
 }
 

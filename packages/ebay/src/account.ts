@@ -11,7 +11,10 @@ export interface Subscription {
 export function storeLevelFrom(subs: Subscription[]): string | undefined {
   const store = subs.find((s) => /STORE/i.test(s.subscriptionType ?? '') && s.subscriptionLevel);
   const level = store?.subscriptionLevel?.replace(/_?STORE_?/i, '').trim();
-  return level ? level[0]!.toUpperCase() + level.slice(1).toLowerCase() : undefined;
+  if (!level) return undefined;
+  // eBay renamed the Featured Store to Premium; the API still says "Featured".
+  if (/^featured$/i.test(level)) return 'Premium';
+  return level[0]!.toUpperCase() + level.slice(1).toLowerCase();
 }
 
 export class AccountClient {

@@ -10,7 +10,14 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { comparePayoutReports, formatCompareResult, transactionOrderId } from '@emp/ebay';
+import {
+  buildPayoutReport,
+  comparePayoutReports,
+  formatCompareResult,
+  PAYOUT_REPORT_COLUMNS,
+  reportDataRows,
+  transactionOrderId,
+} from '@emp/ebay';
 import { parseRecipients } from '@emp/mail';
 import { generatePayoutReport, sendPayoutReports } from '@emp/payouts';
 import { createContext } from './context';
@@ -80,6 +87,9 @@ try {
               : ''),
         );
       }
+      if (!result.orderMatches)
+        await printOrderDebug(deps, args.payout, ebayCsv, result.matchIndex);
+      await printSellerTaxDebug(deps, args.payout, ebayCsv);
       console.log('\nTransaction shapes from eBay (no buyer details):');
       for (const line of await describeTransactions(deps, args.payout)) console.log(`  ${line}`);
     }
@@ -164,4 +174,69 @@ async function describeTransactions(deps: ReturnType<typeof ctx.payoutDeps>, pay
     '',
     `Store subscription (Account API): ${subs}`,
   ];
+}
+
+/** eBay's first rows next to the API transaction (ID, time) behind each, to work out eBay's sort. */
+async function printOrderDebug(
+  deps: ReturnType<typeof ctx.payoutDeps>,
+  payoutId: string,
+  ebayCsv: string,
+  matchIndex: number[],
+) {
+  const payout = await deps.finances.getPayout(payoutId);
+  const txns = await deps.finances.getPayoutTransactions(payoutId);
+  const orders = await deps.fulfillment.getOrders(
+    txns.map(transactionOrderId).filter((x): x is string => !!x),
+  );
+  const ours = buildPayoutReport({
+    payout,
+    sellerUsername: '-',
+    transactions: txns,
+    orders,
+    timeZone: deps.timeZone,
+  });
+  const apiPos = new Map(txns.map((t, i) => [t.transactionId, i]));
+  const ebayRows = reportDataRows(ebayCsv);
+  console.log(
+    '\nRow order detail (eBay row → our row; API position, transaction time, transaction ID):',
+  );
+  for (let i = 0; i < Math.min(30, ebayRows.length); i++) {
+    const j = matchIndex[i]!;
+    const src = j >= 0 ? ours.rowSources[j] : undefined;
+    console.log(
+      `  ${String(i + 1).padStart(3)} → ${j >= 0 ? String(j + 1).padStart(3) : '  ?'}  ${ebayRows[i]![1]!.padEnd(9)} ` +
+        `api#${src ? apiPos.get(src.transactionId) : '?'}  ${src?.transactionDate ?? '?'}  ${src?.transactionId ?? '?'}`,
+    );
+  }
+}
+
+/** For every order with seller taxes: eBay's printed values next to the API fields (no buyer data). */
+async function printSellerTaxDebug(
+  deps: ReturnType<typeof ctx.payoutDeps>,
+  payoutId: string,
+  ebayCsv: string,
+) {
+  const txns = await deps.finances.getPayoutTransactions(payoutId);
+  const orders = await deps.fulfillment.getOrders(
+    txns.map(transactionOrderId).filter((x): x is string => !!x),
+  );
+  const ebayRows = reportDataRows(ebayCsv);
+  const C = (name: (typeof PAYOUT_REPORT_COLUMNS)[number]) => PAYOUT_REPORT_COLUMNS.indexOf(name);
+  console.log('\nSeller tax detail:');
+  for (const o of orders) {
+    for (const li of o.lineItems ?? []) {
+      if (!li.taxes?.length) continue;
+      const sale = txns.find((t) => t.orderId === o.orderId && t.transactionType === 'SALE');
+      const printed = ebayRows
+        .filter((r) => r[C('Order number')] === o.orderId && r[C('Type')] === 'Order')
+        .map((r) => `seller=${r[C('Seller collected tax')]} ebay=${r[C('eBay collected tax')]}`);
+      console.log(
+        `  order ${o.orderId}: taxes=${JSON.stringify(li.taxes)} ` +
+          `ebayCollectAndRemit=${JSON.stringify(li.ebayCollectAndRemitTaxes ?? null)} ` +
+          `saleInPayout=${sale ? 'y' : 'n'} ebayTaxOnSale=${sale?.ebayCollectedTaxAmount?.value ?? '-'} ` +
+          `state=${o.fulfillmentStartInstructions?.[0]?.shippingStep?.shipTo?.contactAddress?.stateOrProvince ?? '-'} ` +
+          `eBay printed: ${printed.join(' | ') || '(no order row)'}`,
+      );
+    }
+  }
 }

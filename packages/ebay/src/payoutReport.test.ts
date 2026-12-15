@@ -392,7 +392,7 @@ describe('buildPayoutReport: details found against a real export', () => {
     expect(fee).toMatchObject({
       'Order number': 'O-INTL',
       'Buyer username': 'nordic',
-      'Buyer name': 'Kari Nordmann EIS-123', // fee rows use the ship-to name
+      'Buyer name': 'Kari Nordmann', // fee rows use the registered name
       Description: 'Promoted Listings - General fee ',
       'Reference ID': 'FEE-1_11',
     });
@@ -470,6 +470,9 @@ describe('buildPayoutReport: ordering, seller tax, store level', () => {
   });
 
   it('reads the Store level from Account API subscriptions', () => {
+    expect(
+      storeLevelFrom([{ subscriptionType: 'STORE_PLAN', subscriptionLevel: 'Featured' }]),
+    ).toBe('Premium');
     expect(storeLevelFrom([{ subscriptionType: 'EBAY_STORE', subscriptionLevel: 'PREMIUM' }])).toBe(
       'Premium',
     );

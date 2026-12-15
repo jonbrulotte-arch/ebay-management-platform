@@ -189,8 +189,15 @@ export interface PayoutReportInput {
   order?: 'date' | 'api';
 }
 
+export interface RowSource {
+  transactionId: string;
+  transactionDate: string;
+}
+
 export interface PayoutReport {
   rows: string[][];
+  /** The Finances API transaction behind each row (diagnostics). */
+  rowSources: RowSource[];
   csv: string;
   /** Fee types the report could not place in a column (surfaced in logs and the compare tool). */
   unmappedFeeTypes: string[];
@@ -230,14 +237,20 @@ export function buildPayoutReport(input: PayoutReportInput): PayoutReport {
         );
 
   const rows: Row[] = [];
+  const rowSources: RowSource[] = [];
   for (const t of sorted) {
     const order = ordersById.get(transactionOrderId(t) ?? '');
-    rows.push(...transactionRows(t, order, payoutCols, tz, unmapped, input.storeLevel));
+    const made = transactionRows(t, order, payoutCols, tz, unmapped, input.storeLevel);
+    rows.push(...made);
+    made.forEach(() =>
+      rowSources.push({ transactionId: t.transactionId, transactionDate: t.transactionDate }),
+    );
   }
 
   const grid = rows.map((r) => PAYOUT_REPORT_COLUMNS.map((c) => r[c] ?? '--'));
   return {
     rows: grid,
+    rowSources,
     csv: toReportCsv(input.sellerUsername, payout.amount, grid),
     unmappedFeeTypes: [...unmapped].sort(),
   };
@@ -313,10 +326,11 @@ function transactionRows(
     'Order number': orderId,
     'Legacy order ID': orderId ? (order?.legacyOrderId ?? orderId) : undefined,
     'Buyer username': t.buyer?.username ?? order?.buyer?.username,
+    // Fee rows and international orders show the registered name; domestic order rows the ship-to name.
     'Buyer name': orderId
-      ? finalDestination && isOrderType
-        ? (order?.buyer?.buyerRegistrationAddress?.fullName ?? shipTo?.fullName)
-        : (shipTo?.fullName ?? order?.buyer?.buyerRegistrationAddress?.fullName)
+      ? isOrderType && !finalDestination
+        ? (shipTo?.fullName ?? order?.buyer?.buyerRegistrationAddress?.fullName)
+        : (order?.buyer?.buyerRegistrationAddress?.fullName ?? shipTo?.fullName)
       : undefined,
     ...(isOrderType
       ? {
