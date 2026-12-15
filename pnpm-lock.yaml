@@ -122,6 +122,15 @@ importers:
         specifier: ^4.23.16
         version: 4.23.16
 
+  packages/auth:
+    dependencies:
+      '@emp/db':
+        specifier: workspace:*
+        version: link:../db
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@cloudflare/workers-types@5.20261214.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(postgres@4.3.0)
+
   packages/config:
     dependencies:
       zod:
