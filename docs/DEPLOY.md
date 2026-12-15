@@ -89,18 +89,19 @@ cd /home/jsadmin/jsproducts/ebay-platform && git checkout main
 cd /home/jsadmin/jsproducts/ebay-platform && cp deploy/.env.example deploy/.env && chmod 600 deploy/.env
 ```
 
-Generate the three secrets and paste them into `deploy/.env`:
+Generate the three secrets directly into `deploy/.env`. **Do this before the first `up`**:
+Postgres won't start without a password, and Compose stops with an error if it's missing.
 
 ```bash
-echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|" deploy/.env
 ```
 
 ```bash
-echo "TOKEN_ENCRYPTION_KEY=$(openssl rand -base64 32)"
+sed -i "s|^TOKEN_ENCRYPTION_KEY=.*|TOKEN_ENCRYPTION_KEY=$(openssl rand -base64 32)|" deploy/.env
 ```
 
 ```bash
-echo "EBAY_DELETION_VERIFICATION_TOKEN=$(openssl rand -hex 32)"
+sed -i "s|^EBAY_DELETION_VERIFICATION_TOKEN=.*|EBAY_DELETION_VERIFICATION_TOKEN=$(openssl rand -hex 32)|" deploy/.env
 ```
 
 Then edit `deploy/.env` and set:
@@ -247,6 +248,7 @@ docker compose -f /home/jsadmin/jsproducts/ebay-platform/deploy/docker-compose.y
 
 | Symptom                                           | Check                                                                                                                                                                                 |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `postgres` unhealthy on first start               | `POSTGRES_PASSWORD` was empty. Fill it in (§3), run `emp down -v` (**only** before any real data exists), then `emp up -d`.                                                           |
 | `migrate` exited non-zero                         | `emp logs migrate`. Usually `POSTGRES_PASSWORD` changed after the volume was created.                                                                                                 |
 | Dashboard returns 503 "ADMIN_PASSWORD is not set" | Set it in `deploy/.env`, then `emp up -d`.                                                                                                                                            |
 | eBay "Send Test Notification" fails               | Run the `curl` from §4 against the public URL. Check that `APP_BASE_URL` matches the endpoint entered in eBay character for character, and that Cloudflare Access bypasses that path. |

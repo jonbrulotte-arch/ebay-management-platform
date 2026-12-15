@@ -9,7 +9,7 @@ x-app: &app
   image: ebay-platform:latest
   env_file: .env
   environment:
-    DATABASE_URL: postgres://emp:${POSTGRES_PASSWORD}@postgres:5432/emp
+    DATABASE_URL: postgres://emp:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env (see docs/DEPLOY.md section 3)}@postgres:5432/emp
   restart: unless-stopped
   depends_on:
     postgres:
@@ -21,7 +21,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: emp
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env (see docs/DEPLOY.md section 3)}
       POSTGRES_DB: emp
     volumes:
       - pgdata:/var/lib/postgresql/data
