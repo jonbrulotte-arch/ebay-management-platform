@@ -69,19 +69,16 @@ GitHub. At runtime it only needs to reach `api.ebay.com`, `auth.ebay.com`, `apiz
 
 ## 2. Get the code
 
-The repository is private, so use a GitHub deploy key or a personal access token (PAT) with read
-access to it.
+The app lives alongside your other apps in `/home/jsadmin/jsproducts`. Run these steps as
+`jsadmin`. The repository is private, so use a GitHub deploy key or a personal access token
+(PAT) with read access to it.
 
 ```bash
-sudo mkdir -p /opt/ebay-platform && sudo chown $USER /opt/ebay-platform
+git clone https://github.com/jonbrulotte-arch/ebay-management-platform.git /home/jsadmin/jsproducts/ebay-platform
 ```
 
 ```bash
-git clone https://github.com/jonbrulotte-arch/ebay-management-platform.git /opt/ebay-platform
-```
-
-```bash
-cd /opt/ebay-platform && git checkout main
+cd /home/jsadmin/jsproducts/ebay-platform && git checkout main
 ```
 
 > Until PR #1 is merged, use `git checkout claude/laughing-ride-vyj7t9`.
@@ -89,7 +86,7 @@ cd /opt/ebay-platform && git checkout main
 ## 3. Configure secrets
 
 ```bash
-cd /opt/ebay-platform && cp deploy/.env.example deploy/.env && chmod 600 deploy/.env
+cd /home/jsadmin/jsproducts/ebay-platform && cp deploy/.env.example deploy/.env && chmod 600 deploy/.env
 ```
 
 Generate the three secrets and paste them into `deploy/.env`:
@@ -123,7 +120,7 @@ If you lose the password, you lose access to the database volume.
 ## 4. Build and start
 
 ```bash
-cd /opt/ebay-platform && docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+cd /home/jsadmin/jsproducts/ebay-platform && docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 ```
 
 The first build takes a few minutes. Check the result:
@@ -206,7 +203,7 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec worker n
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env cp worker:/app/apps/worker/out ./out
 ```
 
-The report lands in `/opt/ebay-platform/out/discovery-YYYY-MM-DD/`, which contains `summary.md`
+The report lands in `/home/jsadmin/jsproducts/ebay-platform/out/discovery-YYYY-MM-DD/`, which contains `summary.md`
 and the CSVs. Add `--skip-ebay` after `discovery.ts` to run only the Salsify part. The worker
 also runs a sync and reconciliation every night, and the dashboard shows the latest results.
 
@@ -217,16 +214,16 @@ also runs a sync and reconciliation every night, and the dashboard shows the lat
 To keep the commands short, set this alias in your shell profile:
 
 ```bash
-alias emp='docker compose -f /opt/ebay-platform/deploy/docker-compose.yml --env-file /opt/ebay-platform/deploy/.env'
+alias emp='docker compose -f /home/jsadmin/jsproducts/ebay-platform/deploy/docker-compose.yml --env-file /home/jsadmin/jsproducts/ebay-platform/deploy/.env'
 ```
 
-| Task                        | Command                                                                     |
-| --------------------------- | --------------------------------------------------------------------------- |
-| Status                      | `emp ps -a`                                                                 |
-| Logs (follow)               | `emp logs -f web worker`                                                    |
-| Restart                     | `emp restart web worker`                                                    |
-| Stop / start                | `emp down` / `emp up -d` (`down` keeps the database volume; never add `-v`) |
-| Update to the latest `main` | `cd /opt/ebay-platform && git pull && emp up -d --build`                    |
+| Task                        | Command                                                                      |
+| --------------------------- | ---------------------------------------------------------------------------- |
+| Status                      | `emp ps -a`                                                                  |
+| Logs (follow)               | `emp logs -f web worker`                                                     |
+| Restart                     | `emp restart web worker`                                                     |
+| Stop / start                | `emp down` / `emp up -d` (`down` keeps the database volume; never add `-v`)  |
+| Update to the latest `main` | `cd /home/jsadmin/jsproducts/ebay-platform && git pull && emp up -d --build` |
 
 ### Backups
 
@@ -237,13 +234,13 @@ sudo mkdir -p /var/backups/ebay-platform && sudo chown $USER /var/backups/ebay-p
 ```
 
 ```bash
-(crontab -l 2>/dev/null; echo '0 1 * * * docker compose -f /opt/ebay-platform/deploy/docker-compose.yml --env-file /opt/ebay-platform/deploy/.env exec -T postgres pg_dump -U emp -Fc emp > /var/backups/ebay-platform/emp-$(date +\%F).dump && find /var/backups/ebay-platform -name "*.dump" -mtime +14 -delete') | crontab -
+(crontab -l 2>/dev/null; echo '0 1 * * * docker compose -f /home/jsadmin/jsproducts/ebay-platform/deploy/docker-compose.yml --env-file /home/jsadmin/jsproducts/ebay-platform/deploy/.env exec -T postgres pg_dump -U emp -Fc emp > /var/backups/ebay-platform/emp-$(date +\%F).dump && find /var/backups/ebay-platform -name "*.dump" -mtime +14 -delete') | crontab -
 ```
 
 To restore a dump:
 
 ```bash
-docker compose -f /opt/ebay-platform/deploy/docker-compose.yml --env-file /opt/ebay-platform/deploy/.env exec -T postgres pg_restore -U emp -d emp --clean --if-exists < /var/backups/ebay-platform/emp-YYYY-MM-DD.dump
+docker compose -f /home/jsadmin/jsproducts/ebay-platform/deploy/docker-compose.yml --env-file /home/jsadmin/jsproducts/ebay-platform/deploy/.env exec -T postgres pg_restore -U emp -d emp --clean --if-exists < /var/backups/ebay-platform/emp-YYYY-MM-DD.dump
 ```
 
 ### Troubleshooting
