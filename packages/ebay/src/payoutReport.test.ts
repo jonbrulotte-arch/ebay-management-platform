@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FinanceTransaction, Payout } from './finances';
 import type { FulfillmentOrder } from './fulfillment';
+import { storeLevelFrom } from './account';
 import { comparePayoutReports, parseCsv, reportDataRows } from './payoutCompare';
 import {
   buildPayoutReport,
@@ -391,7 +392,7 @@ describe('buildPayoutReport: details found against a real export', () => {
     expect(fee).toMatchObject({
       'Order number': 'O-INTL',
       'Buyer username': 'nordic',
-      'Buyer name': 'Kari Nordmann',
+      'Buyer name': 'Kari Nordmann EIS-123', // fee rows use the ship-to name
       Description: 'Promoted Listings - General fee ',
       'Reference ID': 'FEE-1_11',
     });
@@ -420,6 +421,64 @@ describe('buildPayoutReport: details found against a real export', () => {
       order: 'api',
     });
     expect(api.rows[0]![37]).toBe('Fee ID 8196705229816_11');
+  });
+});
+
+describe('buildPayoutReport: ordering, seller tax, store level', () => {
+  const fee = (id: string, value: string) => ({
+    transactionId: id,
+    transactionType: 'NON_SALE_CHARGE',
+    bookingEntry: 'DEBIT',
+    amount: usd(value),
+    transactionDate: '2026-12-08T09:00:00.000Z',
+    transactionMemo: 'Promoted Offsite fee',
+  });
+
+  it('breaks same-second ties by fee ID, highest first', () => {
+    const r = buildPayoutReport({
+      payout,
+      sellerUsername: 's',
+      transactions: [fee('FEE-8212819291516_11', '0.48'), fee('FEE-8212819376016_11', '0.31')],
+      orders: [],
+    });
+    expect(r.rows.map((x) => x[37])).toEqual(['FEE-8212819376016_11', 'FEE-8212819291516_11']);
+  });
+
+  it('shows seller collected tax only when eBay did not collect tax', () => {
+    const sale = (id: string, ebayTax?: string) => ({
+      transactionId: id,
+      orderId: id,
+      transactionType: 'SALE',
+      bookingEntry: 'CREDIT',
+      amount: usd('5.00'),
+      transactionDate: '2026-12-01T00:00:00.000Z',
+      ...(ebayTax ? { ebayCollectedTaxAmount: usd(ebayTax) } : {}),
+      orderLineItems: [{ lineItemId: `${id}-L` }],
+    });
+    const order = (id: string) => ({
+      orderId: id,
+      lineItems: [{ lineItemId: `${id}-L`, taxes: [{ amount: usd('0.0') }] }],
+    });
+    const r = buildPayoutReport({
+      payout,
+      sellerUsername: 's',
+      transactions: [sale('A'), sale('B', '0.48')],
+      orders: [order('A'), order('B')],
+    });
+    const tax = Object.fromEntries(r.rows.map((x) => [x[2], x[24]]));
+    expect(tax).toEqual({ A: '0', B: '--' });
+  });
+
+  it('reads the Store level from Account API subscriptions', () => {
+    expect(storeLevelFrom([{ subscriptionType: 'EBAY_STORE', subscriptionLevel: 'PREMIUM' }])).toBe(
+      'Premium',
+    );
+    expect(
+      storeLevelFrom([{ subscriptionType: 'EBAY_STORE', subscriptionLevel: 'PREMIUM_STORE' }]),
+    ).toBe('Premium');
+    expect(
+      storeLevelFrom([{ subscriptionType: 'PROMOTED_LISTINGS', subscriptionLevel: 'X' }]),
+    ).toBeUndefined();
   });
 });
 

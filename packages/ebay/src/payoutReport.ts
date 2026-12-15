@@ -224,7 +224,9 @@ export function buildPayoutReport(input: PayoutReportInput): PayoutReport {
     input.order === 'api'
       ? input.transactions
       : [...input.transactions].sort(
-          (a, b) => Date.parse(b.transactionDate) - Date.parse(a.transactionDate),
+          (a, b) =>
+            Date.parse(b.transactionDate) - Date.parse(a.transactionDate) ||
+            compareIdsDesc(a.transactionId, b.transactionId),
         );
 
   const rows: Row[] = [];
@@ -239,6 +241,15 @@ export function buildPayoutReport(input: PayoutReportInput): PayoutReport {
     csv: toReportCsv(input.sellerUsername, payout.amount, grid),
     unmappedFeeTypes: [...unmapped].sort(),
   };
+}
+
+/** Tie-break for same-second transactions: eBay lists the higher (newer) fee ID first. */
+function compareIdsDesc(a: string, b: string): number {
+  const num = (id: string) => /\d{6,}/.exec(id)?.[0] ?? '';
+  const na = num(a);
+  const nb = num(b);
+  if (na.length !== nb.length) return nb.length - na.length;
+  return nb < na ? -1 : nb > na ? 1 : 0;
 }
 
 /** The order a transaction belongs to: its orderId, or an ORDER_ID reference (e.g. ad fees). */
@@ -303,7 +314,7 @@ function transactionRows(
     'Legacy order ID': orderId ? (order?.legacyOrderId ?? orderId) : undefined,
     'Buyer username': t.buyer?.username ?? order?.buyer?.username,
     'Buyer name': orderId
-      ? finalDestination
+      ? finalDestination && isOrderType
         ? (order?.buyer?.buyerRegistrationAddress?.fullName ?? shipTo?.fullName)
         : (shipTo?.fullName ?? order?.buyer?.buyerRegistrationAddress?.fullName)
       : undefined,
@@ -377,9 +388,10 @@ function transactionRows(
         'Shipping and handling': ol?.deliveryCost?.shippingCost
           ? formatAmount(ol.deliveryCost.shippingCost.value)
           : undefined,
-        'Seller collected tax': ol?.taxes?.length
-          ? sumMoney(ol.taxes.map((x) => x.amount))
-          : undefined,
+        'Seller collected tax':
+          ol?.taxes?.length && !t.ebayCollectedTaxAmount?.value
+            ? sumMoney(ol.taxes.map((x) => x.amount))
+            : undefined,
         ...withDonations(li, lineFees(li)),
       };
     });

@@ -150,5 +150,18 @@ async function describeTransactions(deps: ReturnType<typeof ctx.payoutDeps>, pay
       if (li.discountedLineItemCost) bump('line with discountedLineItemCost');
     }
   }
-  return [...lines, '', ...[...oc].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} × ${k}`)];
+  let subs: string;
+  try {
+    const list = (await deps.account?.subscriptions()) ?? [];
+    subs = list.map((x) => `${x.subscriptionType}=${x.subscriptionLevel}`).join(', ') || '(none)';
+  } catch (err) {
+    subs = `lookup failed: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`;
+  }
+  return [
+    ...lines,
+    '',
+    ...[...oc].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} × ${k}`),
+    '',
+    `Store subscription (Account API): ${subs}`,
+  ];
 }
