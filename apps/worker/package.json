@@ -1,0 +1,24 @@
+{
+  "name": "@emp/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "discovery": "tsx src/discovery.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@emp/config": "workspace:*",
+    "@emp/core": "workspace:*",
+    "@emp/db": "workspace:*",
+    "@emp/ebay": "workspace:*",
+    "@emp/salsify": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "pg-boss": "^12.42.1"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.16"
+  }
+}

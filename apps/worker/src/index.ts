@@ -1,0 +1,57 @@
+/** Long-running worker: pg-boss queues + cron schedules (stored in Postgres, no Redis). */
+import { PgBoss } from 'pg-boss';
+import { runMigrations } from '@emp/db/migrate';
+import { createContext } from './context';
+import { syncEbayListings } from './jobs/syncEbayListings';
+import { runReconciliation } from './jobs/reconcile';
+import { syncSalsifyProducts } from './jobs/syncSalsify';
+import { log } from './log';
+
+const TZ = 'America/New_York';
+
+export const JOBS = {
+  salsifySync: { name: 'salsify-sync', cron: '15 2 * * *' }, // nightly full pull
+  ebayListingsSync: { name: 'ebay-listings-sync', cron: '45 2 * * *' },
+  reconcile: { name: 'reconcile', cron: '30 3 * * *' }, // after both syncs
+} as const;
+
+const ctx = createContext();
+await runMigrations(ctx.env.DATABASE_URL);
+
+const boss = new PgBoss(ctx.env.DATABASE_URL);
+boss.on('error', (err) => log('error', 'pg-boss error', { err: String(err) }));
+await boss.start();
+
+const handlers: Record<string, () => Promise<unknown>> = {
+  [JOBS.salsifySync.name]: () => syncSalsifyProducts(ctx),
+  [JOBS.ebayListingsSync.name]: () => syncEbayListings(ctx),
+  [JOBS.reconcile.name]: () => runReconciliation(ctx),
+};
+
+for (const job of Object.values(JOBS)) {
+  await boss.createQueue(job.name);
+  await boss.schedule(job.name, job.cron, {}, { tz: TZ });
+  await boss.work(job.name, async () => {
+    log('info', 'job start', { job: job.name });
+    try {
+      await handlers[job.name]!();
+      log('info', 'job done', { job: job.name });
+    } catch (err) {
+      log('error', 'job failed', { job: job.name, err: String(err) });
+      throw err; // let pg-boss record the failure and retry
+    }
+  });
+}
+
+log('info', 'worker started', {
+  jobs: Object.values(JOBS).map((j) => `${j.name} @ ${j.cron} ${TZ}`),
+});
+
+const shutdown = async () => {
+  log('info', 'worker stopping');
+  await boss.stop({ graceful: true });
+  await ctx.close();
+  process.exit(0);
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
