@@ -8,7 +8,15 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadEnv } from '@emp/config';
 import { createDb, DbTokenStore, ebayListing, reconciliationIssue, salsifyProduct } from '@emp/db';
 import { runMigrations } from '@emp/db/migrate';
-import { RelayClient, TradingClient } from '@emp/ebay';
+import {
+  EbayRestClient,
+  FinancesClient,
+  FulfillmentClient,
+  RelayClient,
+  TradingClient,
+} from '@emp/ebay';
+import { GraphMailer } from '@emp/mail';
+import { savePayoutReportSettings, sendPayoutReports } from '@emp/payouts';
 import relayWorker, { type Env as RelayEnv } from '../../../relay/src/index';
 import { auditEvent, accountDeletionNotice, ebayConnection } from '@emp/db';
 import { pullDeletionNotices } from './pullDeletionNotices';
@@ -74,7 +82,114 @@ describe.skipIf(!url)('worker jobs (integration)', () => {
           .fn<typeof fetch>()
           .mockImplementation(async () => new Response(tradingXml(liveItems))),
       }),
+    payoutDeps: () => {
+      throw new Error('replaced below');
+    },
+    mailer: () => {
+      throw new Error('replaced below');
+    },
   };
+
+  // Fake eBay Finances + Fulfillment and Microsoft Graph at the HTTP layer.
+  const ebayFetch = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+    const u = new URL(String(input));
+    const usd = (value: string) => ({ value, currency: 'USD' });
+    const payout = (id: string, date: string, status = 'SUCCEEDED') => ({
+      payoutId: id,
+      payoutStatus: status,
+      amount: usd('5.34'),
+      payoutDate: date,
+      payoutInstrument: { nickname: 'Bank', accountLastFourDigits: '1234' },
+    });
+    const payouts = [
+      payout('P-NEW', '2026-12-08T10:00:00.000Z'),
+      payout('P-PENDING', '2026-12-09T10:00:00.000Z', 'INITIATED'),
+      payout('P-OLD', '2026-11-20T10:00:00.000Z'),
+    ];
+    if (u.pathname === '/sell/finances/v1/payout') return Response.json({ payouts });
+    if (u.pathname.startsWith('/sell/finances/v1/payout/')) {
+      return Response.json(payouts.find((p) => u.pathname.endsWith(p.payoutId)));
+    }
+    if (u.pathname === '/sell/finances/v1/transaction') {
+      return Response.json({
+        transactions: [
+          {
+            transactionId: 'T1',
+            orderId: 'O-1',
+            transactionType: 'SALE',
+            bookingEntry: 'CREDIT',
+            amount: usd('5.34'),
+            transactionDate: '2026-12-01T18:00:00.000Z',
+            orderLineItems: [
+              {
+                lineItemId: 'L1',
+                marketplaceFees: [{ feeType: 'FINAL_VALUE_FEE', amount: usd('1.09') }],
+              },
+            ],
+          },
+        ],
+      });
+    }
+    if (u.pathname === '/sell/fulfillment/v1/order') {
+      return Response.json({
+        orders: [
+          {
+            orderId: 'O-1',
+            lineItems: [
+              {
+                lineItemId: 'L1',
+                legacyItemId: '9',
+                title: 'Socket',
+                sku: 'S1',
+                quantity: 1,
+                lineItemCost: usd('6.43'),
+              },
+            ],
+          },
+        ],
+      });
+    }
+    return new Response('not found', { status: 404 });
+  });
+  const sentMail: { to: string[]; subject: string; files: string[] }[] = [];
+  const graphFetch = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+    if (String(input).includes('login.microsoftonline.com')) {
+      return Response.json({ access_token: 'g', expires_in: 3600 });
+    }
+    const body = JSON.parse(String(init!.body));
+    sentMail.push({
+      to: body.message.toRecipients.map(
+        (r: { emailAddress: { address: string } }) => r.emailAddress.address,
+      ),
+      subject: body.message.subject,
+      files: body.message.attachments.map((a: { name: string }) => a.name),
+    });
+    return new Response(null, { status: 202 });
+  });
+  const payoutDeps = () => {
+    const rest = new EbayRestClient({
+      env: 'production',
+      getAccessToken: async () => 'tok',
+      fetch: ebayFetch,
+    });
+    return {
+      db,
+      finances: new FinancesClient(rest),
+      fulfillment: new FulfillmentClient(rest),
+      timeZone: 'America/Los_Angeles',
+      now: () => new Date('2026-12-15T14:00:00Z'),
+    };
+  };
+  const mailer = () =>
+    new GraphMailer({
+      tenantId: 't',
+      clientId: 'c',
+      clientSecret: 's',
+      sender: 'reports@example.com',
+      fetch: graphFetch,
+    });
+  ctx.payoutDeps = payoutDeps;
+  ctx.mailer = mailer;
 
   beforeAll(async () => {
     await db.execute(
@@ -215,5 +330,53 @@ describe.skipIf(!url)('worker jobs (integration)', () => {
 
   it('skips cleanly when the relay is not configured', async () => {
     expect(await pullDeletionNotices(ctx)).toEqual({ processed: 0, rejected: 0, skipped: true });
+  });
+
+  it('payout report: sends unsent completed payouts once, skips pending ones, records them', async () => {
+    await new DbTokenStore(db, randomBytes(32).toString('base64')).save(
+      {
+        accessToken: 'a',
+        accessTokenExpiresAt: new Date('2030-01-01'),
+        refreshToken: 'r',
+        refreshTokenExpiresAt: new Date('2030-01-01'),
+        scopes: [],
+      },
+      { userId: 'u1', username: 'rakdistribution' },
+    );
+    const deps = { ...payoutDeps(), mailer: mailer() };
+
+    expect((await sendPayoutReports(deps, { trigger: 'schedule' })).status).toBe('no-recipients');
+    await savePayoutReportSettings(db, { enabled: true, recipients: ['books@example.com'] });
+
+    // First run: only the last 8 days, only SUCCEEDED.
+    const first = await sendPayoutReports(deps, { trigger: 'schedule' });
+    expect(first.status).toBe('sent');
+    expect(first.reports.map((r) => r.payout.payoutId)).toEqual(['P-NEW']);
+    expect(sentMail.at(-1)).toEqual({
+      to: ['books@example.com'],
+      subject: 'eBay payout P-NEW: $5.34',
+      files: ['Payout_P-NEW_20261215.csv'],
+    });
+
+    // Next week: P-NEW already sent; the lookback now reaches P-OLD.
+    const second = await sendPayoutReports(deps, { trigger: 'schedule' });
+    expect(second.reports.map((r) => r.payout.payoutId)).toEqual(['P-OLD']);
+    const third = await sendPayoutReports(deps, { trigger: 'schedule' });
+    expect(third.status).toBe('nothing-new');
+    expect(sentMail.at(-1)!.subject).toBe('eBay payout report: no new payouts');
+
+    // Manual resend works even though it was sent; disabled stops only the schedule.
+    await savePayoutReportSettings(db, { enabled: false, recipients: ['books@example.com'] });
+    expect((await sendPayoutReports(deps, { trigger: 'schedule' })).status).toBe('disabled');
+    const manual = await sendPayoutReports(deps, { trigger: 'manual', payoutIds: ['P-NEW'] });
+    expect(manual.status).toBe('sent');
+
+    const rows = await db.execute<{ payout_id: string; trigger: string; row_count: number }>(
+      sql`select payout_id, trigger, row_count from payout_report_sent order by payout_id`,
+    );
+    expect(rows.map((r) => `${r.payout_id}:${r.trigger}:${r.row_count}`)).toEqual([
+      'P-NEW:manual:1',
+      'P-OLD:schedule:1',
+    ]);
   });
 });

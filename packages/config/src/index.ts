@@ -25,6 +25,15 @@ export const envSchema = z.object({
   SALSIFY_ORG_ID: optional,
   SALSIFY_API_TOKEN: optional,
   SALSIFY_ONBOARDING_LIST_ID: optional,
+
+  /** Microsoft Graph app registration (Entra ID) used to send report email. */
+  MS_GRAPH_TENANT_ID: optional,
+  MS_GRAPH_CLIENT_ID: optional,
+  MS_GRAPH_CLIENT_SECRET: optional,
+  /** Mailbox the reports are sent from, e.g. reports@example.com. */
+  MAIL_FROM: optional,
+  /** Time zone for dates inside payout reports (eBay's own export uses Pacific time). */
+  PAYOUT_REPORT_TIME_ZONE: z.string().default('America/Los_Angeles'),
 });
 
 export type Env = z.infer<typeof envSchema>;

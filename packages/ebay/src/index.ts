@@ -4,3 +4,8 @@ export * from './accountDeletion';
 export * from './trading';
 export * from './identity';
 export * from './relay';
+export * from './rest';
+export * from './finances';
+export * from './fulfillment';
+export * from './payoutReport';
+export * from './payoutCompare';

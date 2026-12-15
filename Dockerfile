@@ -13,6 +13,8 @@ COPY packages/config/package.json packages/config/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
 COPY packages/ebay/package.json packages/ebay/
+COPY packages/mail/package.json packages/mail/
+COPY packages/payouts/package.json packages/payouts/
 COPY packages/salsify/package.json packages/salsify/
 # The Cloudflare relay Worker (apps/relay) is deployed with wrangler, not run on the server.
 RUN pnpm install --frozen-lockfile --filter '!@emp/relay'

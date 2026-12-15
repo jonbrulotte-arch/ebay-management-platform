@@ -1,6 +1,15 @@
 import { loadEnv, requireEnv, type Env } from '@emp/config';
 import { createDb, DbTokenStore, type Db } from '@emp/db';
-import { EbayOAuth, getUserAccessToken, TradingClient } from '@emp/ebay';
+import {
+  EbayOAuth,
+  EbayRestClient,
+  FinancesClient,
+  FulfillmentClient,
+  getUserAccessToken,
+  TradingClient,
+} from '@emp/ebay';
+import { GraphMailer } from '@emp/mail';
+import type { PayoutDeps } from '@emp/payouts';
 import { SalsifyClient } from '@emp/salsify';
 
 export interface Context {
@@ -10,6 +19,8 @@ export interface Context {
   salsify: () => SalsifyClient;
   trading: () => TradingClient;
   ebayOAuth: () => EbayOAuth;
+  payoutDeps: () => PayoutDeps;
+  mailer: () => GraphMailer;
 }
 
 /** Wire up clients lazily, so Salsify-only commands work before eBay is configured and vice versa. */
@@ -22,6 +33,8 @@ export function createContext(env: Env = loadEnv()): Context {
       clientSecret: requireEnv(env, 'EBAY_CLIENT_SECRET'),
       ruName: requireEnv(env, 'EBAY_RU_NAME'),
     });
+  const userToken = () =>
+    getUserAccessToken(new DbTokenStore(db, requireEnv(env, 'TOKEN_ENCRYPTION_KEY')), ebayOAuth());
   return {
     env,
     db,
@@ -32,13 +45,22 @@ export function createContext(env: Env = loadEnv()): Context {
         apiToken: requireEnv(env, 'SALSIFY_API_TOKEN'),
       }),
     ebayOAuth,
-    trading: () => {
-      const oauth = ebayOAuth();
-      const store = new DbTokenStore(db, requireEnv(env, 'TOKEN_ENCRYPTION_KEY'));
-      return new TradingClient({
-        env: env.EBAY_ENV,
-        getAccessToken: () => getUserAccessToken(store, oauth),
-      });
+    trading: () => new TradingClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
+    payoutDeps: () => {
+      const rest = new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken });
+      return {
+        db,
+        finances: new FinancesClient(rest),
+        fulfillment: new FulfillmentClient(rest),
+        timeZone: env.PAYOUT_REPORT_TIME_ZONE,
+      };
     },
+    mailer: () =>
+      new GraphMailer({
+        tenantId: requireEnv(env, 'MS_GRAPH_TENANT_ID'),
+        clientId: requireEnv(env, 'MS_GRAPH_CLIENT_ID'),
+        clientSecret: requireEnv(env, 'MS_GRAPH_CLIENT_SECRET'),
+        sender: requireEnv(env, 'MAIL_FROM'),
+      }),
   };
 }

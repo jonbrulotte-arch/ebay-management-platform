@@ -225,6 +225,7 @@ Listings created through the Sell Inventory API can't be fully edited in Seller 
 - Finances API sync for payouts and transactions.
 - CSV/XLSX generator, email delivery, schedule configuration, run history, resend, and failure alerts.
 - **Exit criteria:** the report arrives at the designated address on schedule and the payout totals match Seller Hub.
+- **Status (Dec 2026):** built. The report rebuilds eBay's Seller Hub per-payout CSV from the Finances and Fulfillment APIs, is emailed through Microsoft Graph every Tuesday at 9:00 AM ET (recipients on the Settings page), tracks which payouts were sent, and supports manual resend. Next: compare it against a real Seller Hub export on the server (`docs/DEPLOY.md` §9c) and fix any column differences.
 
 ### Phase 2: Salsify → eBay Onboarding (weeks 3–7) — _core_
 

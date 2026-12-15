@@ -1,7 +1,15 @@
 import 'server-only';
 import { loadEnv, requireEnv } from '@emp/config';
 import { createDb, DbTokenStore } from '@emp/db';
-import { EbayOAuth } from '@emp/ebay';
+import {
+  EbayOAuth,
+  EbayRestClient,
+  FinancesClient,
+  FulfillmentClient,
+  getUserAccessToken,
+} from '@emp/ebay';
+import { GraphMailer } from '@emp/mail';
+import type { PayoutDeps } from '@emp/payouts';
 
 const globalForDb = globalThis as unknown as { __emp?: ReturnType<typeof createDb> };
 
@@ -24,4 +32,37 @@ export function ebayOAuth() {
 
 export function tokenStore() {
   return new DbTokenStore(db(), requireEnv(loadEnv(), 'TOKEN_ENCRYPTION_KEY'));
+}
+
+export function payoutDeps(): PayoutDeps {
+  const env = loadEnv();
+  const rest = new EbayRestClient({
+    env: env.EBAY_ENV,
+    getAccessToken: () => getUserAccessToken(tokenStore(), ebayOAuth()),
+  });
+  return {
+    db: db(),
+    finances: new FinancesClient(rest),
+    fulfillment: new FulfillmentClient(rest),
+    timeZone: env.PAYOUT_REPORT_TIME_ZONE,
+  };
+}
+
+/** Microsoft Graph mailer, or undefined when mail is not configured. */
+export function mailer(): GraphMailer | undefined {
+  const env = loadEnv();
+  if (
+    !env.MS_GRAPH_TENANT_ID ||
+    !env.MS_GRAPH_CLIENT_ID ||
+    !env.MS_GRAPH_CLIENT_SECRET ||
+    !env.MAIL_FROM
+  ) {
+    return undefined;
+  }
+  return new GraphMailer({
+    tenantId: env.MS_GRAPH_TENANT_ID,
+    clientId: env.MS_GRAPH_CLIENT_ID,
+    clientSecret: env.MS_GRAPH_CLIENT_SECRET,
+    sender: env.MAIL_FROM,
+  });
 }

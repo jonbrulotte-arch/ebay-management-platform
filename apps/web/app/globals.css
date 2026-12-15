@@ -103,3 +103,59 @@ th.num {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+.topbar a {
+  color: inherit;
+  text-decoration: none;
+}
+.topbar .brand {
+  font-weight: 700;
+}
+.topbar nav {
+  display: flex;
+  gap: 16px;
+  font-size: 14px;
+}
+.topbar nav a {
+  color: var(--muted);
+}
+.topbar nav a:hover {
+  color: var(--text);
+}
+button.button {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+button.secondary {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+form.stack {
+  display: grid;
+  gap: 10px;
+  max-width: 560px;
+}
+textarea,
+input[type='text'] {
+  font: inherit;
+  font-size: 14px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+}
+.row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.notice {
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+}

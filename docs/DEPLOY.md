@@ -269,6 +269,79 @@ The report lands in `/home/jsadmin/jsproducts/ebay-platform/out/discovery-YYYY-M
 contains `summary.md` and the CSVs. Add `--skip-ebay` after `discovery.ts` to run only the Salsify
 part. The worker also syncs and reconciles every night, and the dashboard shows the latest results.
 
+## 9. Weekly payout report (Microsoft Graph email)
+
+Every **Tuesday at 9:00 AM Eastern** the worker emails each completed eBay payout that hasn't
+been sent yet. Each payout is attached as `Payout_<payoutId>_<yyyymmdd>.csv`, in the same layout as
+the payout report you download from Seller Hub. Recipients are set on the **Settings** page.
+Payouts still in progress are picked up the following week. The first run only looks back 8 days,
+so it doesn't resend old payouts.
+
+### 9a. Register an app in Microsoft Entra ID (one time, as a Microsoft 365 admin)
+
+1. Go to **entra.microsoft.com → Identity → Applications → App registrations → New registration**.
+   Name it `eBay Management Platform`, choose **Single tenant**, and leave Redirect URI empty.
+2. On the app's **Overview** page, copy the **Directory (tenant) ID** and the
+   **Application (client) ID**.
+3. **Certificates & secrets → Client secrets → New client secret** (24 months). Copy the
+   **Value** column, not the Secret ID. It is shown only once.
+4. **API permissions → Add a permission → Microsoft Graph → Application permissions → Mail.Send**.
+   Then click **Grant admin consent for <your organization>**.
+5. Choose the mailbox the reports come from, e.g. `reports@yourdomain.com`. A shared mailbox
+   works and needs no license.
+6. Recommended: by default, Mail.Send lets the app send as **any** mailbox in your organization.
+   Limit it to the report mailbox. In Exchange Online PowerShell
+   (`Connect-ExchangeOnline`), with a mail-enabled security group that contains only that mailbox:
+
+   ```powershell
+   New-ApplicationAccessPolicy -AppId <Application (client) ID> -PolicyScopeGroupId <group email> -AccessRight RestrictAccess -Description "eBay platform: report mailbox only"
+   ```
+
+   Microsoft also offers "RBAC for Applications" (`New-ManagementRoleAssignment` with the
+   `Application Mail.Send` role and a management scope), which does the same thing.
+
+### 9b. Configure the platform
+
+Add to `deploy/.env`:
+
+```bash
+MS_GRAPH_TENANT_ID=<Directory (tenant) ID>
+MS_GRAPH_CLIENT_ID=<Application (client) ID>
+MS_GRAPH_CLIENT_SECRET=<client secret Value>
+MAIL_FROM=reports@yourdomain.com
+```
+
+```bash
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d
+```
+
+Open **http://10.0.10.106:8022/settings**, add the recipients, **Save**, and click
+**Send a test email**.
+
+### 9c. Check the report against eBay's own export (once)
+
+Download any payout report from Seller Hub (Payments → Payouts → the payout → Download report) to
+the server. Then copy it into the worker and compare. The comparison output never prints buyer
+names or addresses.
+
+```bash
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env cp ~/Payout_7911541132_20261215.csv worker:/tmp/ebay.csv
+```
+
+```bash
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec worker node_modules/.bin/tsx src/payoutReport.ts --payout 7911541132 --compare /tmp/ebay.csv
+```
+
+Other commands (run with the same `exec worker node_modules/.bin/tsx src/payoutReport.ts` prefix):
+
+| Arguments                           | What it does                                         |
+| ----------------------------------- | ---------------------------------------------------- |
+| `--list`                            | Payouts from the last 60 days with status and amount |
+| `--payout <id> --out /tmp/r`        | Write that payout's CSV inside the container         |
+| `--payout <id> --send`              | Email that payout to the saved recipients now        |
+| `--payout <id> --send --to a@x.com` | Email it to someone else (one-off)                   |
+| `--send-unsent`                     | Do exactly what the Tuesday job does, now            |
+
 ---
 
 ## Day-to-day operations
@@ -323,6 +396,10 @@ Also keep a copy of `deploy/.env` and `deploy/.env.cloudflare` in your password 
 | Connect eBay → "Invalid or expired state"                     | Start from `http://10.0.10.106:8022` and finish within 10 minutes.                                                                                                                                                            |
 | Connect eBay → eBay error page                                | `EBAY_RU_NAME` must be the RuName, not a URL. Its accepted URL must be `RELAY/ebay/callback`.                                                                                                                                 |
 | Worker log: "eBay account not connected"                      | Expected until you click **Connect eBay**.                                                                                                                                                                                    |
+| Settings: "Email is not configured"                           | Set the four `MS_GRAPH_*` / `MAIL_FROM` variables (§9b), then `emp up -d`.                                                                                                                                                    |
+| Test email: "AADSTS7000215: Invalid client secret"            | `MS_GRAPH_CLIENT_SECRET` must be the secret's **Value**, not its Secret ID, and must not be expired.                                                                                                                          |
+| Test email: "ErrorAccessDenied" / HTTP 403                    | Admin consent for Mail.Send is missing (§9a step 4), or an application access policy doesn't include `MAIL_FROM`.                                                                                                             |
+| Test email: "ErrorInvalidUser" / HTTP 404                     | `MAIL_FROM` isn't a mailbox in your Microsoft 365 organization.                                                                                                                                                               |
 | Port 8022 already in use                                      | `sudo ss -ltnp 'sport = :8022'`                                                                                                                                                                                               |
 
 ---

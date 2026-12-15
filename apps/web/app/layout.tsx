@@ -8,8 +8,13 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en">
       <body>
         <header className="topbar">
-          <strong>eBay Management Platform</strong>
-          <span className="muted">Phase 0</span>
+          <a href="/" className="brand">
+            eBay Management Platform
+          </a>
+          <nav>
+            <a href="/">Dashboard</a>
+            <a href="/settings">Settings</a>
+          </nav>
         </header>
         <main>{children}</main>
       </body>

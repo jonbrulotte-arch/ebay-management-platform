@@ -1,7 +1,15 @@
 import type { NextConfig } from 'next';
 
 const config: NextConfig = {
-  transpilePackages: ['@emp/config', '@emp/core', '@emp/db', '@emp/ebay', '@emp/salsify'],
+  transpilePackages: [
+    '@emp/config',
+    '@emp/core',
+    '@emp/db',
+    '@emp/ebay',
+    '@emp/mail',
+    '@emp/payouts',
+    '@emp/salsify',
+  ],
   serverExternalPackages: ['postgres'],
 };
 

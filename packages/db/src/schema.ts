@@ -112,3 +112,23 @@ export const auditEvent = pgTable(
   },
   (t) => [index('audit_event_at_idx').on(t.at)],
 );
+
+/** Platform settings edited on the Settings page (one JSON value per key). */
+export const appSetting = pgTable('app_setting', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+/** Payout reports already emailed, so each weekly run only sends payouts it has not sent yet. */
+export const payoutReportSent = pgTable('payout_report_sent', {
+  payoutId: text('payout_id').primaryKey(),
+  payoutDate: ts('payout_date').notNull(),
+  amount: text('amount').notNull(),
+  currency: text('currency').notNull(),
+  fileName: text('file_name').notNull(),
+  rowCount: integer('row_count').notNull(),
+  recipients: text('recipients').array().notNull(),
+  trigger: text('trigger').notNull(), // 'schedule' | 'manual'
+  sentAt: ts('sent_at').notNull().defaultNow(),
+});
