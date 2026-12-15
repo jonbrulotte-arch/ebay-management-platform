@@ -193,6 +193,8 @@ export interface SendOptions {
   payoutIds?: string[];
   /** Override the saved recipients (e.g. a one-off test send). */
   recipients?: string[];
+  /** The signed-in user who asked for a manual send (for the audit log). */
+  userId?: number;
 }
 
 export async function sendPayoutReports(
@@ -262,6 +264,7 @@ export async function sendPayoutReports(
   }
   await deps.db.insert(auditEvent).values({
     actor: opts.trigger === 'schedule' ? 'worker' : 'user',
+    userId: opts.userId ?? null,
     action: 'payout-report.sent',
     target: reports.map((r) => r.payout.payoutId).join(','),
     details: {

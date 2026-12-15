@@ -5,9 +5,9 @@
  */
 export const PERMISSIONS = {
   'dashboard.view': 'View the dashboard and reconciliation results',
-  'payouts.view': 'View payout reports and their send history',
-  'payouts.send': 'Send payout reports now',
-  'payouts.settings': 'Change payout report recipients and schedule',
+  'payouts.view': 'View the payout log and download payout CSVs',
+  'payouts.send': 'Email payout reports now and check eBay for new payouts',
+  'payouts.settings': 'Change payout report recipients and how long payouts are kept',
   'ebay.connect': 'Connect or reconnect the eBay account',
   'listings.publish': 'Publish listings to eBay (Phase 2)',
   'salsify.writeback': 'Write eBay data back to Salsify (Phase 2)',

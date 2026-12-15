@@ -8,8 +8,6 @@ const optional = z
 export const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   APP_BASE_URL: z.string().url().default('http://localhost:3000'),
-  ADMIN_USER: z.string().min(1).default('admin'),
-  ADMIN_PASSWORD: optional,
   TOKEN_ENCRYPTION_KEY: optional,
 
   EBAY_ENV: z.enum(['production', 'sandbox']).default('production'),

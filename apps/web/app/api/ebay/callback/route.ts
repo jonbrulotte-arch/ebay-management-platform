@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { auditEvent, oauthState } from '@emp/db';
 import { loadEnv } from '@emp/config';
 import { EbayOAuthError, getEbayUser } from '@emp/ebay';
+import { currentUser } from '@/lib/auth';
 import { db, ebayOAuth, tokenStore } from '@/lib/server';
 
 export const dynamic = 'force-dynamic';
@@ -13,6 +14,15 @@ const STATE_TTL_MS = 10 * 60 * 1000;
  * points at this app).
  */
 export async function GET(req: Request) {
+  const user = await currentUser();
+  if (!user?.permissions.has('ebay.connect')) {
+    return failPage(
+      403,
+      'Not allowed',
+      'Your account does not have the "Connect eBay" permission.',
+      'Ask an Admin to connect eBay, or to give your role that permission.',
+    );
+  }
   const url = new URL(req.url);
   const ebayError = url.searchParams.get('error');
   if (ebayError) {
@@ -57,12 +67,17 @@ export async function GET(req: Request) {
     await tokenStore().save(tokens, identity);
     await db()
       .insert(auditEvent)
-      .values({ actor: 'user', action: 'ebay.connected', target: identity.username ?? null });
+      .values({
+        actor: 'user',
+        userId: user.id,
+        action: 'ebay.connected',
+        target: identity.username ?? null,
+      });
   } catch (err) {
     return connectFailure(err);
   }
 
-  return Response.redirect(new URL('/', loadEnv().APP_BASE_URL), 302);
+  return Response.redirect(new URL('/dashboard', loadEnv().APP_BASE_URL), 302);
 }
 
 /** Turn a failed code exchange or save into an actionable page; log the details (never tokens). */
