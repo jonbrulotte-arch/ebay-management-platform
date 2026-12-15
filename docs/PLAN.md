@@ -1,11 +1,11 @@
 # eBay Management Platform: Vision & Plan
 
 > Working name: **Ledgerline** (placeholder, rename freely)
-> Status: Draft v0.1, December 2026
+> Status: Draft v0.2, December 2026 (Salsify as content source; AI features out of scope)
 
 ## 1. Vision
 
-A single command center for running an eBay business: one place to **create listings fast**, **keep them healthy**, **see what's actually making money**, and **automate the busywork**.
+A single command center for running an eBay business: one place to **publish Salsify product content to eBay automatically**, **keep them healthy**, **see what's actually making money**, and **automate the busywork**.
 
 The big bet is that most seller tools stop at listing and repricing. We go further and answer the questions sellers actually care about:
 
@@ -17,38 +17,42 @@ The big bet is that most seller tools stop at listing and repricing. We go furth
 ### Guiding principles
 
 1. **Profit, not revenue.** Every number reconciles to eBay payouts and includes true cost.
-2. **Photo to live listing in under 60 seconds.** AI drafts everything and the seller approves it.
+2. **Salsify owns content; eBay owns marketplace state.** Titles, descriptions, attributes and images come from Salsify. Price, quantity and listing status are managed here and pushed to eBay. Content is never hand-edited on eBay, where it would drift.
 3. **Automation with guardrails.** Every automated action is previewable, logged and reversible, and has limits (for example, "never reprice below cost + 15%").
 4. **eBay is the source of truth.** We sync from eBay rather than fighting it. Two-way edits are idempotent and the system handles conflicts.
-5. **Built for one seller first, many later.** The architecture is multi-tenant from day one, but we ship for a single power user.
+5. **No AI in scope.** Every output is deterministic and rule-based, so it can be explained and audited.
+6. **Built for one seller first, many later.** The architecture is multi-tenant from day one, but we ship for a single power user.
 
 ---
 
 ## 2. Feature Map
 
-### A. Listing Onboarding (the "intake studio")
+### A. Listing Onboarding (Salsify → eBay pipeline)
 | Feature | Description |
 |---|---|
-| Photo-first intake | Drop photos from your phone or desktop. AI identifies the item and proposes a category, title, item specifics, condition notes and description. |
-| Catalog match | Match against eBay's product catalog (EPID) to fill in specifics automatically. |
-| Pricing suggestion | Compare against active listings and sold history to suggest Buy It Now and auction prices with a confidence band. |
-| Templates & presets | Reusable shipping, return and payment business policies, plus description templates per category. |
-| Bulk / CSV import | Spreadsheet import with a validation preview, for estate lots and pallets. |
-| Draft queue | Drafts sit in a Kanban board (Photographed → Drafted → Reviewed → Scheduled → Live). |
-| Scheduling | Publish at optimal times, staggered to avoid flooding. |
-| Image tools | Background removal, auto-crop, brightness fix and watermarking, with upload through the eBay Media API. |
-| Mobile capture | A PWA camera flow: shoot, add a SKU or bin location, and send the item to the queue. |
-
+| Salsify connection | Connect with a Salsify API token (org-scoped). Read products, properties, digital assets and lists. |
+| Product sync | Initial full load through Salsify export runs, then incremental sync of changed products (polling by updated time, or Salsify webhooks/channel publishes where available). |
+| Listing eligibility | Choose which Salsify products go to eBay: by a Salsify list, a property flag (for example, `eBay Ready = Yes`) or a workflow status. |
+| Category mapping | Rules map a Salsify property (product type or category) to an eBay leaf category. Unmapped products go to a mapping queue. |
+| Attribute mapping | Salsify properties map to eBay item specifics (aspects), with value transforms (unit conversion, enumeration lookups, concatenation). Required and recommended aspects come from the Taxonomy API, so gaps are flagged. |
+| Title & description templates | Deterministic templates such as `{Brand} {Product Name} {Size} {Color}`, with an 80-character check. HTML description templates are filled from Salsify fields. |
+| Images | Salsify digital asset URLs are uploaded through the eBay Media API. Asset order and the main image follow Salsify. |
+| Identifiers & catalog | GTIN/UPC/MPN/brand come from Salsify. Optional exact-match EPID lookup by GTIN through the Catalog API. |
+| Variations | Salsify parent/child products map to eBay inventory item groups (multi-variation listings), with variant aspects such as size and color. |
+| Validation & preview | A pre-publish validator covers missing required aspects, bad values, image count, title length and policy assignment. The preview shows the listing as it will appear on eBay. |
+| Publish queue | A status board (Synced → Mapped → Valid → Ready → Published → Error). Publishing works one by one or in bulk, with scheduling and staggering. |
+| Change propagation | When content changes in Salsify, the affected live eBay listings update automatically. A diff view shows what changed and when. |
+| Business policies & pricing | Shipping, return and payment policies are assigned per category or rule. Price and quantity come from Salsify, a price list or inventory feed, or are set here (to be decided). |
 ### B. Listing Management
 | Feature | Description |
 |---|---|
 | Unified listing grid | Fast, filterable spreadsheet-style grid of all active, unsold and ended listings with inline edits. |
 | Bulk editor | Find and replace in titles, mass price changes (%, $ or formula), bulk policy swaps, and bulk end or relist. |
-| Listing health score | Scores each listing on missing specifics, photo count and quality, title keyword strength, price against market, and compliance flags. |
+| Listing health score | Scores each listing on missing specifics (often a Salsify data gap), image count, title keyword strength, price against market, and compliance flags. |
 | Stale inventory engine | Flags listings with no views or sales in N days and suggests an action: markdown, relist, promote, send offers or bundle. |
 | Repricing rules | Rule-based repricing with floors and ceilings (for example, "drop 5% every 14 days, floor at cost + 20%"). |
 | Offers to watchers | Automated, rule-driven Send Offer campaigns through the Negotiation API. |
-| Relist / sell-similar automation | Automatically relist unsold items with an optional refresh of title, price or photos. |
+| Relist / sell-similar automation | Automatically relist unsold items, optionally refreshing the price or re-pulling content from Salsify. |
 | Inventory & SKU tracking | Cost of goods, source, acquisition date, storage bin location and quantity, including multi-quantity items. |
 | Compliance watch | Surfaces policy violations and listing-quality recommendations from eBay's Compliance and Recommendation APIs. |
 
@@ -58,8 +62,8 @@ The big bet is that most seller tools stop at listing and repricing. We go furth
 | Order inbox | Awaiting shipment, shipped, delivered and problem orders, each with an SLA countdown against handling time. |
 | Pick lists & packing slips | Sorted by bin location. |
 | Shipping labels | eBay labels or a third-party carrier integration, plus batch printing. |
-| Returns & cases | Return requests and INAD/INR cases in one queue, with suggested responses. |
-| Buyer messages | Unified inbox with AI-drafted replies, templates and an "awaiting reply" SLA. |
+| Returns & cases | Return requests and INAD/INR cases in one queue, with response templates. |
+| Buyer messages | Unified inbox with reply templates (merge fields from the order and Salsify product data) and an "awaiting reply" SLA. |
 | Feedback automation | Leave positive feedback automatically on payment or delivery, and alert on negative or neutral feedback. |
 
 ### D. Analytics (the differentiator)
@@ -78,16 +82,17 @@ The big bet is that most seller tools stop at listing and repricing. We go furth
 | **Goals & forecasting** | Monthly targets, run-rate projections and a cash-flow forecast from pending payouts. |
 
 ### E. Command Center & Automation
-- **Today dashboard**: orders to ship, messages to answer, offers to review, stale listings, standards at risk, and yesterday's profit.
+- **Today dashboard**: Salsify sync errors and unmapped products, orders to ship, messages to answer, offers to review, stale listings, standards at risk, and yesterday's profit.
 - **Rules engine**: "When X, do Y" automations (for example, "when a listing hits 60 days with fewer than 20 views, reduce price 10% and send offers to watchers"), with dry-run mode and an audit log.
-- **AI copilot**: ask questions in natural language ("What were my most profitable categories in Q3?" or "Draft a reply to the buyer asking about measurements"), backed by your own data.
+- **Report builder**: saved custom reports (choose dimensions, metrics and filters), scheduled email delivery and CSV export.
+- **Content quality report**: which Salsify products are blocked from eBay and which properties are missing, to share with the content team.
 - **Alerts**: email, push, SMS or Slack for things like a sale, a case opened, a standards drop or a price undercut.
 
 ### F. Dream-big extensions (later phases)
 - **Multi-account**: manage several eBay stores and marketplaces (US, UK, DE and others) with currency normalization.
-- **Cross-listing**: Shopify, Poshmark, Mercari and Etsy, with inventory sync and auto-delisting when an item sells elsewhere.
+- **Cross-listing**: reuse the same Salsify mapping engine for other channels (Amazon, Walmart, Shopify), with inventory sync across channels.
 - **Team mode**: roles for listers, shippers and accountants, with per-user productivity metrics.
-- **Sourcing app**: scan a barcode or snap a photo in a store and get an instant "buy / pass" verdict with expected profit.
+- **Write-back to Salsify**: push eBay item IDs, listing URLs, status and sales metrics back into Salsify properties, so the content team sees performance.
 - **Public API & webhooks** for power users.
 - **SaaS offering**: billing, onboarding and a multi-tenant admin area, if this grows beyond personal use.
 
@@ -114,6 +119,7 @@ The big bet is that most seller tools stop at listing and repricing. We go furth
 | Bulk operations | **Sell Feed API** (bulk inventory/order reports, LMS feeds) |
 | Market comps (active) | **Browse API** |
 | Market comps (sold) | **Marketplace Insights API** (restricted; requires approval, so build a fallback) |
+| **Listing content source** | **Salsify API**: products, properties, digital assets, lists, export runs |
 | Real-time events | **Notification API** plus Trading API Platform Notifications |
 | Compliance requirement | Marketplace Account Deletion/Closure notification endpoint (**mandatory** for a production keyset) |
 
@@ -121,6 +127,8 @@ The big bet is that most seller tools stop at listing and repricing. We go furth
 - Per-API daily call limits: use a central rate-limit budgeter, prefer bulk Feed API reports and webhooks over polling, and request a limit increase through eBay's Application Growth Check once usage is proven.
 - Mixed listing origins: Inventory API listings and Seller Hub or Trading API listings behave differently. We need a migration path (`bulkMigrateListing`) or dual handling.
 - Sold-price data access is restricted, so pricing must degrade gracefully (active comps, our own sales history, manual comps).
+- Salsify API rate limits and export latency: use export runs for bulk loads and incremental pulls for changes, and cache digital assets in our object storage.
+- Salsify property names and values are organization-specific, so the mapping layer must be fully configurable rather than hard-coded.
 
 ---
 
@@ -134,12 +142,12 @@ The big bet is that most seller tools stop at listing and repricing. We go furth
                                 │ tRPC / REST
                 ┌───────────────▼─────────────────────────────┐
                 │  API service (Node/TypeScript)              │
-                │  auth · listings · orders · analytics · AI  │
+                │  auth · listings · orders · analytics · map │
                 └──┬──────────────┬───────────────┬───────────┘
                    │              │               │
      ┌─────────────▼───┐  ┌───────▼───────┐  ┌────▼───────────────┐
      │ PostgreSQL      │  │ Redis         │  │ Object storage     │
-     │ (OLTP + rollups)│  │ queues, cache │  │ (S3/R2: photos)    │
+     │ (OLTP + rollups)│  │ queues, cache │  │ (S3/R2: assets)    │
      └─────────────▲───┘  └───────▲───────┘  └────────────────────┘
                    │              │
      ┌─────────────┴──────────────┴──────────────────────────────┐
@@ -147,27 +155,27 @@ The big bet is that most seller tools stop at listing and repricing. We go furth
      │  • eBay sync (incremental + full reconcile)                │
      │  • Webhook ingestion (Notification API)                    │
      │  • Feed API bulk jobs  • Repricing / rules engine          │
-     │  • Analytics rollups   • AI listing generation             │
+     │  • Analytics rollups   • Salsify sync + mapping/publish    │
      │  • Rate-limit budgeter (per API, per account)              │
      └───────────────────────────┬───────────────────────────────┘
                                  │
                    ┌─────────────▼─────────────┐
-                   │ eBay APIs · Claude API ·  │
+                   │ eBay APIs · Salsify API · │
                    │ carriers · email/push     │
                    └───────────────────────────┘
 ```
 
 **Stack recommendation**
-- **Language:** TypeScript end to end (pnpm/Turborepo monorepo: `apps/web`, `apps/worker`, `packages/ebay-sdk`, `packages/db`, `packages/core`).
+- **Language:** TypeScript end to end (pnpm/Turborepo monorepo: `apps/web`, `apps/worker`, `packages/ebay-sdk`, `packages/salsify-sdk`, `packages/db`, `packages/core`).
 - **DB:** PostgreSQL with Drizzle ORM. Raw eBay payloads are stored as JSONB alongside normalized tables, so we can reprocess history when logic changes. Add TimescaleDB or a ClickHouse sidecar only if analytics volume demands it.
 - **Queue:** BullMQ on Redis, with idempotent jobs keyed by eBay IDs.
-- **AI:** Claude API with vision for photo → listing drafts, reply drafting and the analytics copilot (tool use over our own read-only query layer). Use structured outputs for the listing schema. Cache category and specifics prompts.
+- **Salsify integration:** a `packages/salsify-sdk` client and a mapping engine in `packages/core`. Store raw Salsify product JSON for each version, so any listing can be traced back to the exact content it was built from.
 - **Auth:** our own app login (passkeys/email) plus linked eBay accounts. eBay tokens are encrypted at rest with a KMS key.
 - **Hosting:** start simple: Vercel or Fly.io for the web app, Fly or Railway for workers, managed Postgres (Neon or Supabase) and Upstash Redis. Containerized, so moving to AWS later is trivial.
 - **Observability:** Sentry, structured logs, a dashboard of the API call budget, and an audit log table for every write made to eBay.
 
 ### Core data model (first cut)
-`account` · `ebay_connection` (tokens, marketplace) · `inventory_item` (SKU, COGS, source, bin, acquired_at) · `listing` (eBay item ID, offer ID, status, price history) · `listing_snapshot` (daily price, views, impressions, watchers) · `order` / `order_line` · `transaction` (from Finances API: fees, ad fees, shipping, refunds) · `payout` · `return_case` · `message` · `campaign` / `ad_metric_daily` · `rule` / `rule_run` / `audit_event` · `draft` (intake pipeline) · `photo`
+`account` · `salsify_connection` · `salsify_product` (raw JSON, version, updated_at) · `category_mapping` · `attribute_mapping` · `template` · `ebay_connection` (tokens, marketplace) · `inventory_item` (SKU, COGS, source, bin, acquired_at) · `listing` (eBay item ID, offer ID, status, price history) · `listing_snapshot` (daily price, views, impressions, watchers) · `order` / `order_line` · `transaction` (from Finances API: fees, ad fees, shipping, refunds) · `payout` · `return_case` · `message` · `campaign` / `ad_metric_daily` · `rule` / `rule_run` / `audit_event` · `publish_job` (pipeline state, validation errors) · `asset`
 
 **Key analytics primitive:** `sale_economics` is one row per order line with gross, each fee type, shipping cost, ad cost, refund, COGS and net. Every P&L view rolls up from it.
 
@@ -197,12 +205,13 @@ The big bet is that most seller tools stop at listing and repricing. We go furth
 - Handling for both Trading API listings and Inventory API listings, plus an optional migration path.
 - **Exit criteria:** a 200-listing price change is done in under 2 minutes, fully logged.
 
-### Phase 3: Intake Studio (weeks 11–15) — *AI onboarding*
-- Photo upload (web and mobile PWA) with image processing.
-- Claude vision drafts: category, title, specifics, condition and description, validated against the Taxonomy API aspect requirements.
-- Catalog/EPID matching, plus pricing suggestions from active comps and your own history.
-- Draft Kanban, templates, scheduling, CSV bulk import.
-- **Exit criteria:** median photo-to-published time under 60 seconds, with ≥80% of AI fields accepted unedited.
+### Phase 3: Salsify Onboarding Pipeline (weeks 11–15)
+- Salsify connection, full and incremental product sync, digital asset caching.
+- Mapping UI: categories, attributes (with transforms) and title/description templates, driven by Taxonomy API aspect requirements.
+- Validator, preview, publish queue and bulk publish through the Inventory API, including variation groups.
+- Change propagation from Salsify to live listings, with a diff history.
+- Content quality report (blocked products, missing properties).
+- **Exit criteria:** an eligible Salsify product is live on eBay within 15 minutes with no manual steps, and Salsify content edits reach eBay automatically.
 
 ### Phase 4: Automate (weeks 16–20)
 - Rules engine (triggers, conditions, actions), dry-run mode, run history.
@@ -211,16 +220,17 @@ The big bet is that most seller tools stop at listing and repricing. We go furth
 - Alerts (email, push, Slack).
 - Feedback automation.
 
-### Phase 5: Deep Analytics & Copilot (weeks 21–26)
+### Phase 5: Deep Analytics (weeks 21–26)
 - Promoted Listings ROI and break-even ad rates.
 - Inventory aging and capital tied up in stock; sourcing ROI by source.
 - Seasonality and market price trends.
 - Tax and accounting exports (CSV, QuickBooks/Xero).
-- AI copilot: natural-language questions over your data, with charts.
+- Custom report builder with scheduled delivery.
+- Optional write-back of eBay status and metrics to Salsify.
 - Forecasting: run-rate, goals and cash flow.
 
 ### Phase 6+: Expand
-- Messages and returns inbox with AI replies; shipping labels and pick lists.
+- Messages and returns inbox with templates; shipping labels and pick lists.
 - Multi-account and multi-marketplace.
 - Cross-listing to other channels.
 - Sourcing scanner mobile app.
@@ -231,7 +241,8 @@ The big bet is that most seller tools stop at listing and repricing. We go furth
 ## 6. Success Metrics
 | Metric | Target |
 |---|---|
-| Time to create a listing | < 60 s median (versus about 5–10 min manually) |
+| Salsify → eBay automation | ≥ 95% of eligible products publish with no manual touch |
+| Content freshness | Salsify edits live on eBay within 15 min |
 | P&L accuracy | Matches eBay payouts to within $0.01 per payout |
 | Weekly time saved | ≥ 5 hours per week for a 500-listing seller |
 | Stale inventory | −30% aged (90+ day) listings within 3 months |
@@ -245,16 +256,18 @@ The big bet is that most seller tools stop at listing and repricing. We go furth
 | Restricted sold-data access | Apply early; fall back to active comps and your own sales history |
 | Destructive bulk edits | Previews, dry runs, floors, audit log, snapshot before every write, staged rollout (10 items → all) |
 | Trading vs. Inventory API split | Abstraction layer in `ebay-sdk`; opt-in migration |
-| AI hallucinated specifics | Validate against Taxonomy aspects; require human approval; show a confidence score per field |
+| Incomplete or mismatched Salsify data | Pre-publish validation against Taxonomy aspects; mapping queue; content quality report for the content team |
+| Salsify schema changes (renamed or removed properties) | Mapping health checks on every sync; alert on unmapped or missing properties |
+| Content overwrite conflicts | Salsify always wins for content; manual eBay-side edits are detected and flagged |
 | eBay policy compliance (API License Agreement, data retention) | Honor account deletion notices, don't resell eBay data, keep user data per policy |
 | Token security | KMS encryption, least-privilege scopes, rotation, no tokens in logs |
 
 ## 8. Open Questions (to shape priorities)
-1. **Seller profile:** roughly how many active listings, and how many sales per month? What are the main categories?
-2. **Item type:** mostly one-of-a-kind (thrift/resale) or multi-quantity (new/wholesale)? This changes the intake and inventory design significantly.
-3. **Listing origin:** are current listings created in Seller Hub, a third-party tool, or the API?
-4. **Accounts:** one eBay account and one marketplace for now, or several?
-5. **Other channels:** do you sell anywhere else today (Shopify, Poshmark, and so on)?
-6. **Audience:** personal tool only, or a potential product for other sellers later?
-7. **Hosting and budget:** any preferences or constraints?
-8. **Biggest pain today:** where does most of your time go each week? That's Phase 1's north star.
+1. **Seller profile:** roughly how many active listings and SKUs, and how many sales per month? What are the main categories?
+2. **Salsify setup:** which properties hold eBay-relevant content? Is there already an eBay channel or product type in Salsify, and how are products flagged as ready for marketplaces?
+3. **Price and quantity:** where do they live today (Salsify, an ERP or WMS, a spreadsheet)? This decides whether we pull them or manage them here.
+4. **Variations:** are products modeled as parent/child in Salsify?
+5. **Existing listings:** are current eBay listings created in Seller Hub, a third-party tool, or the API? Do they need to be linked to Salsify products (by SKU or GTIN)?
+6. **Accounts:** one eBay account and one marketplace for now, or several?
+7. **Write-back:** should eBay status and performance data flow back into Salsify?
+8. **Hosting and budget:** any preferences or constraints?
