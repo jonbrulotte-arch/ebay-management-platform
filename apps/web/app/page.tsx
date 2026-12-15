@@ -79,7 +79,8 @@ export default async function Dashboard() {
         <h2>Salsify ↔ eBay reconciliation</h2>
         {!lastRun ? (
           <p className="muted">
-            No run yet. Run <code>pnpm discovery</code> or start the worker.
+            No run yet. The worker reconciles nightly at 3:30 AM, or run the discovery report now
+            (see docs/DEPLOY.md §8).
           </p>
         ) : (
           <>
