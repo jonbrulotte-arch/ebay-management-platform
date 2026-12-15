@@ -392,7 +392,7 @@ describe('buildPayoutReport: details found against a real export', () => {
     expect(fee).toMatchObject({
       'Order number': 'O-INTL',
       'Buyer username': 'nordic',
-      'Buyer name': 'Kari Nordmann', // fee rows use the registered name
+      'Buyer name': 'Kari Nordmann', // international orders use the registered name
       Description: 'Promoted Listings - General fee ',
       'Reference ID': 'FEE-1_11',
     });
@@ -444,7 +444,7 @@ describe('buildPayoutReport: ordering, seller tax, store level', () => {
     expect(r.rows.map((x) => x[37])).toEqual(['FEE-8212819376016_11', 'FEE-8212819291516_11']);
   });
 
-  it('shows seller collected tax only when eBay did not collect tax', () => {
+  it('shows seller collected tax only outside the places eBay collects tax', () => {
     const sale = (id: string, ebayTax?: string) => ({
       transactionId: id,
       orderId: id,
@@ -455,18 +455,25 @@ describe('buildPayoutReport: ordering, seller tax, store level', () => {
       ...(ebayTax ? { ebayCollectedTaxAmount: usd(ebayTax) } : {}),
       orderLineItems: [{ lineItemId: `${id}-L` }],
     });
-    const order = (id: string) => ({
+    const order = (id: string, state: string) => ({
       orderId: id,
+      fulfillmentStartInstructions: [
+        {
+          shippingStep: {
+            shipTo: { contactAddress: { stateOrProvince: state, countryCode: 'US' } },
+          },
+        },
+      ],
       lineItems: [{ lineItemId: `${id}-L`, taxes: [{ amount: usd('0.0') }] }],
     });
     const r = buildPayoutReport({
       payout,
       sellerUsername: 's',
-      transactions: [sale('A'), sale('B', '0.48')],
-      orders: [order('A'), order('B')],
+      transactions: [sale('VI'), sale('NY'), sale('TN'), sale('CA', '0.48')],
+      orders: [order('VI', 'VI'), order('NY', 'NY'), order('TN', 'tn'), order('CA', 'CA')],
     });
     const tax = Object.fromEntries(r.rows.map((x) => [x[2], x[24]]));
-    expect(tax).toEqual({ A: '0', B: '--' });
+    expect(tax).toEqual({ VI: '0', NY: '--', TN: '--', CA: '--' });
   });
 
   it('reads the Store level from Account API subscriptions', () => {

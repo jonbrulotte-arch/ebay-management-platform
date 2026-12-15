@@ -90,6 +90,7 @@ try {
       if (!result.orderMatches)
         await printOrderDebug(deps, args.payout, ebayCsv, result.matchIndex);
       await printSellerTaxDebug(deps, args.payout, ebayCsv);
+      await printBuyerNameDebug(deps, args.payout, ebayCsv, result.matchIndex);
       console.log('\nTransaction shapes from eBay (no buyer details):');
       for (const line of await describeTransactions(deps, args.payout)) console.log(`  ${line}`);
     }
@@ -239,4 +240,59 @@ async function printSellerTaxDebug(
       );
     }
   }
+}
+
+/**
+ * For rows where eBay's buyer name differs from ours: which order field eBay's value equals.
+ * Prints only labels and counts, never the names.
+ */
+async function printBuyerNameDebug(
+  deps: ReturnType<typeof ctx.payoutDeps>,
+  payoutId: string,
+  ebayCsv: string,
+  matchIndex: number[],
+) {
+  const payout = await deps.finances.getPayout(payoutId);
+  const txns = await deps.finances.getPayoutTransactions(payoutId);
+  const orders = await deps.fulfillment.getOrders(
+    txns.map(transactionOrderId).filter((x): x is string => !!x),
+  );
+  const byId = new Map(orders.map((o) => [o.orderId, o]));
+  const ours = buildPayoutReport({
+    payout,
+    sellerUsername: '-',
+    transactions: txns,
+    orders,
+    timeZone: deps.timeZone,
+  });
+  const C = (name: (typeof PAYOUT_REPORT_COLUMNS)[number]) => PAYOUT_REPORT_COLUMNS.indexOf(name);
+  const norm = (s: string | undefined) => (s ?? '').trim().toLowerCase();
+  const counts = new Map<string, number>();
+  reportDataRows(ebayCsv).forEach((e, i) => {
+    const j = matchIndex[i]!;
+    if (j < 0 || e[C('Buyer name')] === ours.rows[j]![C('Buyer name')]) return;
+    const o = byId.get(e[C('Order number')]!);
+    const fsi = o?.fulfillmentStartInstructions?.[0];
+    const candidates: [string, string | undefined][] = [
+      ['shipTo.fullName', fsi?.shippingStep?.shipTo?.fullName],
+      ['registration.fullName', o?.buyer?.buyerRegistrationAddress?.fullName],
+      ['username', o?.buyer?.username],
+    ];
+    const v = norm(e[C('Buyer name')]);
+    const hit =
+      candidates
+        .filter(([, c]) => c && norm(c) === v)
+        .map(([k]) => k)
+        .join('/') ||
+      (candidates.some(([, c]) => c && (norm(c).includes(v) || v.includes(norm(c))))
+        ? 'partial match'
+        : 'none');
+    const key = `${e[C('Type')]} ${fsi?.finalDestinationAddress ? 'international' : 'domestic'} order: eBay name = ${hit}; registration ${
+      candidates[1]![1] ? 'present' : 'missing'
+    }; shipTo ${candidates[0]![1] === candidates[1]![1] ? '=' : '≠'} registration`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  });
+  console.log('\nBuyer name differences (which field eBay used; names not shown):');
+  if (!counts.size) console.log('  none');
+  for (const [k, n] of counts) console.log(`  ${n} × ${k}`);
 }
