@@ -8,7 +8,7 @@ const product = (o: Partial<ProductSnapshot> & { salsifyId: string }): ProductSn
   ebayStatus: null,
   ebayItemTitle: null,
   ebayCategoryNumber: null,
-  inventoryStatus: 'Active',
+  inventoryStatuses: ['Active'],
   jspCategories: [],
   updatedAt: null,
   ...o,
@@ -55,6 +55,33 @@ describe('reconcile', () => {
     );
     expect(types(r)).toEqual(['SALSIFY_ACTIVE_NOT_LIVE:A', 'SALSIFY_ACTIVE_NOT_LIVE:B']);
     expect(r.issues[0]!.suggestedFix).toEqual({ property: 'eBay Status', value: 'Inactive' });
+  });
+
+  it('skips Active-not-live products whose Inventory Status includes Discontinued', () => {
+    const r = reconcile(
+      [
+        product({
+          salsifyId: 'A',
+          ebayId: '1',
+          ebayStatus: 'Active',
+          inventoryStatuses: ['Discontinued'],
+        }),
+        product({
+          salsifyId: 'B',
+          ebayId: '2',
+          ebayStatus: 'Active',
+          inventoryStatuses: ['Case Pack Program', 'Discontinued'],
+        }),
+        product({
+          salsifyId: 'C',
+          ebayId: '3',
+          ebayStatus: 'Active',
+          inventoryStatuses: ['Limited'],
+        }),
+      ],
+      [],
+    );
+    expect(types(r)).toEqual(['SALSIFY_ACTIVE_NOT_LIVE:C']);
   });
 
   it('flags live listings that Salsify does not mark Active, and unmatched listings', () => {
@@ -108,7 +135,7 @@ describe('reconcile', () => {
           salsifyId: 'A',
           ebayId: '1',
           ebayStatus: 'Active',
-          inventoryStatus: 'Discontinued',
+          inventoryStatuses: ['Case Pack Program', 'Discontinued'],
           ebayItemTitle: 'Old  title',
         }),
         product({ salsifyId: 'B', ebayId: '2', ebayStatus: 'active', ebayItemTitle: 'SAME title' }),

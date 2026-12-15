@@ -47,8 +47,8 @@ const SEVERITY: Record<IssueType, Severity> = {
 };
 
 const isActive = (status: string | null) => (status ?? '').trim().toLowerCase() === 'active';
-const isDiscontinued = (status: string | null) =>
-  (status ?? '').trim().toLowerCase() === 'discontinued';
+const isDiscontinued = (statuses: string[]) =>
+  statuses.some((s) => s.trim().toLowerCase() === 'discontinued');
 const norm = (s: string | null) => (s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 /**
@@ -89,7 +89,7 @@ export function reconcile(
           detail: `eBay ID ${ebayId} is also set on ${ps
             .filter((o) => o !== p)
             .map((o) => o.salsifyId)
-            .join(', ')} (expected for a variation family, otherwise a data error)`,
+            .join(', ')} (normal for a variation family such as sizes; otherwise a data error)`,
           suggestedFix: null,
         });
       }
@@ -156,7 +156,7 @@ export function reconcile(
         suggestedFix: { property: 'eBay Status', value: 'Active' },
       });
     }
-    if (isDiscontinued(product.inventoryStatus)) {
+    if (isDiscontinued(product.inventoryStatuses)) {
       push({
         type: 'DISCONTINUED_BUT_LIVE',
         salsifyId: product.salsifyId,
@@ -178,7 +178,12 @@ export function reconcile(
   }
 
   for (const p of products) {
-    if (isActive(p.ebayStatus) && !matchedProducts.has(p.salsifyId)) {
+    // Discontinued products are expected to be off eBay even if eBay Status was never updated.
+    if (
+      isActive(p.ebayStatus) &&
+      !matchedProducts.has(p.salsifyId) &&
+      !isDiscontinued(p.inventoryStatuses)
+    ) {
       push({
         type: 'SALSIFY_ACTIVE_NOT_LIVE',
         salsifyId: p.salsifyId,

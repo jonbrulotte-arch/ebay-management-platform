@@ -11,7 +11,7 @@ const ISSUE_LABELS: Record<string, string> = {
   LIVE_UNMATCHED: 'Live listing with no Salsify product',
   MISSING_EBAY_ID: 'Live by SKU, Salsify missing eBay ID',
   EBAY_ID_MISMATCH: 'Salsify eBay ID differs from live listing',
-  DUPLICATE_EBAY_ID: 'eBay ID shared by several products',
+  DUPLICATE_EBAY_ID: 'Shared eBay ID (usually a variation family)',
   DISCONTINUED_BUT_LIVE: 'Discontinued but still live',
   TITLE_DRIFT: 'eBay title differs from Salsify',
 };

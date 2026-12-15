@@ -9,7 +9,7 @@ const p = (id: string, cats: string[]): ProductSnapshot => ({
   ebayStatus: null,
   ebayItemTitle: null,
   ebayCategoryNumber: null,
-  inventoryStatus: null,
+  inventoryStatuses: [],
   jspCategories: cats,
   updatedAt: null,
 });

@@ -35,7 +35,9 @@ export function normalizeProduct(raw: RawProduct): ProductSnapshot {
     ebayStatus: str(raw[F.ebayStatus]),
     ebayItemTitle: str(raw[F.ebayItemTitle]),
     ebayCategoryNumber: str(raw[F.ebayCategoryNumber]),
-    inventoryStatus: str(raw[F.inventoryStatus]),
+    inventoryStatuses: strList(raw[F.inventoryStatus])
+      .map((s) => s.trim())
+      .filter(Boolean),
     jspCategories: strList(raw[F.jspCategory]),
     updatedAt: str(raw[F.updatedAt]),
   };

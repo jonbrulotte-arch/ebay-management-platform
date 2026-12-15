@@ -6,7 +6,8 @@ export interface ProductSnapshot {
   ebayStatus: string | null;
   ebayItemTitle: string | null;
   ebayCategoryNumber: string | null;
-  inventoryStatus: string | null;
+  /** Inventory Status values; the property is multi-valued (e.g. ["Case Pack Program", "Discontinued"]). */
+  inventoryStatuses: string[];
   jspCategories: string[];
   updatedAt: string | null;
 }

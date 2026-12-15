@@ -28,7 +28,7 @@ describe('normalizeProduct', () => {
       ebayStatus: 'Active',
       ebayItemTitle: 'Steelman Professional Tire Inner Liner Scraper Patch Repair Tool 00028-S-KH',
       ebayCategoryNumber: null,
-      inventoryStatus: 'Active',
+      inventoryStatuses: ['Active'],
       jspCategories: [
         'Automotive Tools|Tire Shop|Tire Repair',
         'Automotive Tools|Wheel and Tire Service',
