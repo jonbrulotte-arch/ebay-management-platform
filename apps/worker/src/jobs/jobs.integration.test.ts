@@ -16,7 +16,13 @@ import {
   TradingClient,
 } from '@emp/ebay';
 import { GraphMailer } from '@emp/mail';
-import { savePayoutReportSettings, sendPayoutReports } from '@emp/payouts';
+import {
+  archivePayoutReports,
+  payoutFile,
+  payoutLog,
+  savePayoutReportSettings,
+  sendPayoutReports,
+} from '@emp/payouts';
 import relayWorker, { type Env as RelayEnv } from '../../../relay/src/index';
 import { auditEvent, accountDeletionNotice, ebayConnection } from '@emp/db';
 import { pullDeletionNotices } from './pullDeletionNotices';
@@ -378,5 +384,35 @@ describe.skipIf(!url)('worker jobs (integration)', () => {
       'P-NEW:manual:1',
       'P-OLD:schedule:1',
     ]);
+  });
+
+  it('payout log: archives completed payouts in the retention window and prunes older ones', async () => {
+    const deps = payoutDeps();
+    await db.execute(sql`delete from payout_report_file`);
+    // 2 weeks back from 2026-12-15 reaches P-NEW (Dec 8) but not P-OLD (Nov 20).
+    await savePayoutReportSettings(db, { retentionWeeks: 2 });
+    const a = await archivePayoutReports(deps);
+    expect(a).toMatchObject({ archived: ['P-NEW'], failed: [], pruned: 0, retentionWeeks: 2 });
+    expect((await archivePayoutReports(deps)).archived).toEqual([]); // already stored
+
+    await savePayoutReportSettings(db, { retentionWeeks: 12 });
+    expect((await archivePayoutReports(deps)).archived).toEqual(['P-OLD']);
+    const log = await payoutLog(db);
+    expect(log.map((r) => r.payoutId)).toEqual(['P-NEW', 'P-OLD']);
+    expect(log[0]).not.toHaveProperty('csv');
+    expect(log[0]!.sentAt).toBeInstanceOf(Date);
+    const file = await payoutFile(db, 'P-NEW');
+    expect(file!.fileName).toBe('Payout_P-NEW_20261215.csv');
+    expect(file!.csv.startsWith('\uFEFF')).toBe(true);
+
+    // Shrinking the window prunes entries older than it.
+    await savePayoutReportSettings(db, { retentionWeeks: 2 });
+    expect((await archivePayoutReports(deps)).pruned).toBe(1);
+    expect((await payoutLog(db)).map((r) => r.payoutId)).toEqual(['P-NEW']);
+    // Settings are clamped and keep the other fields.
+    expect(await savePayoutReportSettings(db, { retentionWeeks: 500 })).toMatchObject({
+      retentionWeeks: 104,
+      recipients: ['books@example.com'],
+    });
   });
 });

@@ -2,8 +2,15 @@
  * Weekly eBay payout report: rebuild eBay's per-payout transaction CSV for every payout not yet
  * sent, and email them (one attachment per payout) to the recipients set on the Settings page.
  */
-import { desc, eq, inArray } from 'drizzle-orm';
-import { appSetting, auditEvent, ebayConnection, payoutReportSent, type Db } from '@emp/db';
+import { desc, eq, getTableColumns, inArray, lt } from 'drizzle-orm';
+import {
+  appSetting,
+  auditEvent,
+  ebayConnection,
+  payoutReportFile,
+  payoutReportSent,
+  type Db,
+} from '@emp/db';
 import {
   type AccountClient,
   buildPayoutReport,
@@ -21,26 +28,37 @@ import type { GraphMailer } from '@emp/mail';
 export interface PayoutReportSettings {
   enabled: boolean;
   recipients: string[];
+  /** How many weeks of payout CSVs the payout log keeps. */
+  retentionWeeks: number;
 }
+
+export const MIN_RETENTION_WEEKS = 1;
+export const MAX_RETENTION_WEEKS = 104;
 
 const SETTINGS_KEY = 'payoutReport';
 export const DEFAULT_PAYOUT_REPORT_SETTINGS: PayoutReportSettings = {
   enabled: true,
   recipients: [],
+  retentionWeeks: 12,
 };
 
 export async function getPayoutReportSettings(db: Db): Promise<PayoutReportSettings> {
   const [row] = await db.select().from(appSetting).where(eq(appSetting.key, SETTINGS_KEY));
-  return {
+  const s = {
     ...DEFAULT_PAYOUT_REPORT_SETTINGS,
     ...((row?.value as Partial<PayoutReportSettings>) ?? {}),
   };
+  return { ...s, retentionWeeks: clampWeeks(s.retentionWeeks) };
 }
 
+/** Save settings; fields left out keep their current value. */
 export async function savePayoutReportSettings(
   db: Db,
-  settings: PayoutReportSettings,
-): Promise<void> {
+  changes: Partial<PayoutReportSettings>,
+): Promise<PayoutReportSettings> {
+  const current = await getPayoutReportSettings(db);
+  const settings = { ...current, ...changes };
+  settings.retentionWeeks = clampWeeks(settings.retentionWeeks);
   await db
     .insert(appSetting)
     .values({ key: SETTINGS_KEY, value: settings })
@@ -48,6 +66,13 @@ export async function savePayoutReportSettings(
       target: appSetting.key,
       set: { value: settings, updatedAt: new Date() },
     });
+  return settings;
+}
+
+function clampWeeks(n: unknown): number {
+  const w = Math.round(Number(n));
+  if (!Number.isFinite(w)) return DEFAULT_PAYOUT_REPORT_SETTINGS.retentionWeeks;
+  return Math.min(MAX_RETENTION_WEEKS, Math.max(MIN_RETENTION_WEEKS, w));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -197,7 +222,11 @@ export async function sendPayoutReports(
   }
 
   const reports: GeneratedPayoutReport[] = [];
-  for (const p of payouts) reports.push(await generatePayoutReport(deps, p));
+  for (const p of payouts) {
+    const r = await generatePayoutReport(deps, p);
+    await storePayoutFile(deps.db, r);
+    reports.push(r);
+  }
 
   const total = reports.reduce((n, r) => n + Number(r.payout.amount.value), 0);
   const currency = reports[0]!.payout.amount.currency;
@@ -247,6 +276,106 @@ export async function sendPayoutReports(
     reports: reports.map(({ csv: _csv, ...rest }) => rest),
     recipients,
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Payout log: every completed payout's CSV, kept for `retentionWeeks`
+
+export async function storePayoutFile(db: Db, r: GeneratedPayoutReport): Promise<void> {
+  const row = {
+    payoutDate: new Date(r.payout.payoutDate),
+    amount: r.payout.amount.value,
+    currency: r.payout.amount.currency,
+    fileName: r.fileName,
+    rowCount: r.rowCount,
+    transactionCount: r.transactionCount,
+    csv: r.csv,
+    generatedAt: new Date(),
+  };
+  await db
+    .insert(payoutReportFile)
+    .values({ payoutId: r.payout.payoutId, ...row })
+    .onConflictDoUpdate({ target: payoutReportFile.payoutId, set: row });
+}
+
+export interface ArchiveResult {
+  /** Payouts whose CSV was generated and stored by this run. */
+  archived: string[];
+  /** Payouts whose CSV failed to generate (left for the next run). */
+  failed: { payoutId: string; error: string }[];
+  /** Log entries deleted because they are older than the retention period. */
+  pruned: number;
+  retentionWeeks: number;
+}
+
+/**
+ * Store the CSV of every completed payout in the retention window that the log does not have yet,
+ * then delete entries older than the window. Needs no email setup.
+ */
+export async function archivePayoutReports(deps: PayoutDeps): Promise<ArchiveResult> {
+  const now = (deps.now ?? (() => new Date()))();
+  const { retentionWeeks } = await getPayoutReportSettings(deps.db);
+  const cutoff = new Date(now.getTime() - retentionWeeks * 7 * DAY);
+
+  const pruned = await deps.db
+    .delete(payoutReportFile)
+    .where(lt(payoutReportFile.payoutDate, cutoff))
+    .returning({ id: payoutReportFile.payoutId });
+
+  const payouts = (await deps.finances.getPayouts(cutoff, now)).filter(
+    (p) => p.payoutStatus === 'SUCCEEDED' && Date.parse(p.payoutDate) >= cutoff.getTime(),
+  );
+  const have = payouts.length
+    ? new Set(
+        (
+          await deps.db
+            .select({ id: payoutReportFile.payoutId })
+            .from(payoutReportFile)
+            .where(
+              inArray(
+                payoutReportFile.payoutId,
+                payouts.map((p) => p.payoutId),
+              ),
+            )
+        ).map((r) => r.id),
+      )
+    : new Set<string>();
+
+  const archived: string[] = [];
+  const failed: ArchiveResult['failed'] = [];
+  const todo = payouts
+    .filter((p) => !have.has(p.payoutId))
+    .sort((a, b) => Date.parse(a.payoutDate) - Date.parse(b.payoutDate));
+  for (const p of todo) {
+    try {
+      await storePayoutFile(deps.db, await generatePayoutReport(deps, p));
+      archived.push(p.payoutId);
+    } catch (err) {
+      failed.push({
+        payoutId: p.payoutId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return { archived, failed, pruned: pruned.length, retentionWeeks };
+}
+
+/** The payout log, newest first, without the CSV text; `sentAt` is set when it was emailed. */
+export async function payoutLog(db: Db) {
+  const { csv: _csv, ...cols } = getTableColumns(payoutReportFile);
+  return db
+    .select({ ...cols, sentAt: payoutReportSent.sentAt, sentTo: payoutReportSent.recipients })
+    .from(payoutReportFile)
+    .leftJoin(payoutReportSent, eq(payoutReportSent.payoutId, payoutReportFile.payoutId))
+    .orderBy(desc(payoutReportFile.payoutDate));
+}
+
+export async function payoutFile(db: Db, payoutId: string) {
+  const [row] = await db
+    .select()
+    .from(payoutReportFile)
+    .where(eq(payoutReportFile.payoutId, payoutId));
+  return row;
 }
 
 export async function recentPayoutReports(db: Db, limit = 10) {

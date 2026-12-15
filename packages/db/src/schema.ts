@@ -136,6 +136,26 @@ export const payoutReportSent = pgTable('payout_report_sent', {
   sentAt: ts('sent_at').notNull().defaultNow(),
 });
 
+/**
+ * Payout log: the CSV of every completed payout, kept for the retention period set on the Settings
+ * page (12 weeks by default) so it can be downloaded again.
+ */
+export const payoutReportFile = pgTable(
+  'payout_report_file',
+  {
+    payoutId: text('payout_id').primaryKey(),
+    payoutDate: ts('payout_date').notNull(),
+    amount: text('amount').notNull(),
+    currency: text('currency').notNull(),
+    fileName: text('file_name').notNull(),
+    rowCount: integer('row_count').notNull(),
+    transactionCount: integer('transaction_count').notNull(),
+    csv: text('csv').notNull(),
+    generatedAt: ts('generated_at').notNull().defaultNow(),
+  },
+  (t) => [index('payout_report_file_date_idx').on(t.payoutDate)],
+);
+
 // -------------------------------------------------------------------------------------------------
 // Users, roles and sessions (RBAC). Permissions are defined in code (@emp/auth); a role is a named
 // set of them. Passwords are scrypt hashes; session and one-time tokens are stored as SHA-256 hashes.
