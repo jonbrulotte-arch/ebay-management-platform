@@ -4,6 +4,7 @@ A personal command center for the eBay store. It onboards Salsify products to eB
 
 - **[docs/PLAN.md](docs/PLAN.md)**: vision, feature map, architecture and roadmap
 - **[docs/SETUP.md](docs/SETUP.md)**: local setup, Salsify and eBay credentials, discovery report
+- **[docs/DEPLOY.md](docs/DEPLOY.md)**: production deployment (Docker Compose on 10.0.10.106:8022)
 
 ## Layout
 

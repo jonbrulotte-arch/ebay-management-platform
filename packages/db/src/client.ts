@@ -5,6 +5,6 @@ import * as schema from './schema';
 export type Db = ReturnType<typeof createDb>['db'];
 
 export function createDb(url: string, opts: { max?: number } = {}) {
-  const sql = postgres(url, { max: opts.max ?? 5 });
+  const sql = postgres(url, { max: opts.max ?? 5, onnotice: () => {} });
   return { db: drizzle(sql, { schema }), sql };
 }

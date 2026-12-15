@@ -1,0 +1,30 @@
+# One image for both services: `web` (Next.js on $PORT) and `worker` (pg-boss jobs).
+FROM node:22-bookworm-slim AS base
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH NEXT_TELEMETRY_DISABLED=1
+RUN corepack enable
+WORKDIR /app
+
+FROM base AS build
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc* ./
+COPY apps/web/package.json apps/web/
+COPY apps/worker/package.json apps/worker/
+COPY packages/config/package.json packages/config/
+COPY packages/core/package.json packages/core/
+COPY packages/db/package.json packages/db/
+COPY packages/ebay/package.json packages/ebay/
+COPY packages/salsify/package.json packages/salsify/
+RUN pnpm install --frozen-lockfile
+COPY . .
+# DATABASE_URL is only needed to satisfy env validation at build time; no connection is made.
+RUN DATABASE_URL=postgres://build:build@localhost:5432/build pnpm --filter @emp/web build
+
+# Runtime calls next/tsx directly (no pnpm/corepack), so it needs no network access to start.
+FROM node:22-bookworm-slim AS runtime
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+RUN groupadd --system app && useradd --system --gid app --home /app app
+COPY --from=build --chown=app:app /app /app
+USER app
+WORKDIR /app/apps/web
+EXPOSE 8022
+# Overridden per service in deploy/docker-compose.yml
+CMD ["node_modules/.bin/next", "start", "-p", "8022", "-H", "0.0.0.0"]
