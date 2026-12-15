@@ -17,6 +17,10 @@ export const envSchema = z.object({
   EBAY_CLIENT_SECRET: optional,
   EBAY_RU_NAME: optional,
   EBAY_DELETION_VERIFICATION_TOKEN: optional,
+  /** Cloudflare relay Worker (apps/relay), e.g. https://ebay-relay.<account>.workers.dev */
+  EBAY_RELAY_URL: optional.pipe(z.string().url().optional()),
+  /** Bearer token the server uses to collect notices from the relay (same as the Worker secret). */
+  EBAY_RELAY_TOKEN: optional,
 
   SALSIFY_ORG_ID: optional,
   SALSIFY_API_TOKEN: optional,

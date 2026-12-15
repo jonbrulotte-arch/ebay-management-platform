@@ -8,15 +8,15 @@ A personal command center for the eBay store. It onboards Salsify products to eB
 
 ## Layout
 
-| Path               | What                                                                                |
-| ------------------ | ----------------------------------------------------------------------------------- |
-| `apps/web`         | Next.js dashboard, eBay OAuth connect/callback, account-deletion endpoint           |
-| `apps/worker`      | pg-boss jobs: Salsify sync, eBay listing sync, reconciliation; `pnpm discovery` CLI |
-| `packages/ebay`    | eBay OAuth, Trading API client, Marketplace Account Deletion helpers                |
-| `packages/salsify` | Salsify REST client, property names, product normalization                          |
-| `packages/db`      | Drizzle schema, migrations, encrypted token store                                   |
-| `packages/core`    | Pure logic: reconciliation, category breakdown, field coverage, crypto, CSV         |
-| `packages/config`  | Environment validation                                                              |
+| Path               | What                                                                                                      |
+| ------------------ | --------------------------------------------------------------------------------------------------------- |
+| `apps/web`         | Next.js dashboard, eBay OAuth connect/callback, account-deletion endpoint                                 |
+| `apps/worker`      | pg-boss jobs: Salsify sync, eBay listing sync, reconciliation, deletion-notice pull; `pnpm discovery` CLI |
+| `packages/ebay`    | eBay OAuth, Trading API client, Marketplace Account Deletion helpers                                      |
+| `packages/salsify` | Salsify REST client, property names, product normalization                                                |
+| `packages/db`      | Drizzle schema, migrations, encrypted token store                                                         |
+| `packages/core`    | Pure logic: reconciliation, category breakdown, field coverage, crypto, CSV                               |
+| `packages/config`  | Environment validation                                                                                    |
 
 ## Commands
 

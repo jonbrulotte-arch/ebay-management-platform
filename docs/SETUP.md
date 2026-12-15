@@ -25,23 +25,13 @@ it makes stored eBay tokens unreadable, and you will have to reconnect eBay.
 
 ## 3. eBay developer account
 
-1. Sign in at <https://developer.ebay.com> and create a **Production** keyset. Copy the App ID
-   (`EBAY_CLIENT_ID`) and Cert ID (`EBAY_CLIENT_SECRET`).
-2. **Marketplace account deletion** (required before production keys work). Under _Alerts &
-   Notifications_:
-   - Endpoint: `https://<your-host>/api/ebay/account-deletion`. It must exactly match
-     `APP_BASE_URL` + `/api/ebay/account-deletion`.
-   - Verification token: a 32–80 character string (`[A-Za-z0-9_-]`). Put the same value in
-     `EBAY_DELETION_VERIFICATION_TOKEN`.
-   - Click **Send Test Notification**. The app answers eBay's challenge and verifies the signed
-     notification.
-   - The app must be deployed at a public HTTPS URL before this works.
-3. **User tokens → Get a Token from eBay via Your Application → Add eBay Redirect URL.** This
-   creates a _RuName_:
-   - Auth accepted URL: `https://<your-host>/api/ebay/callback`
-   - Put the RuName (not the URL) in `EBAY_RU_NAME`.
-4. Open the web app and click **Connect eBay**, then sign in as the seller account. The refresh
-   token lasts about 18 months, and the dashboard shows when re-authorization is due.
+eBay needs two public HTTPS endpoints: the Marketplace Account Deletion endpoint and the OAuth
+"auth accepted URL". In production these are served by the Cloudflare relay Worker in
+`apps/relay`, so the platform itself stays on your LAN. For the full eBay developer portal setup,
+see **[DEPLOY.md](DEPLOY.md) §5–6**.
+
+For local development against the relay, run it with `pnpm --filter @emp/relay dev`. That needs
+`apps/relay/.dev.vars` containing `RELAY_PULL_TOKEN` and `EBAY_DELETION_VERIFICATION_TOKEN`.
 
 ## 4. Phase 0 discovery report
 

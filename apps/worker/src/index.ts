@@ -3,6 +3,7 @@ import { PgBoss } from 'pg-boss';
 import { runMigrations } from '@emp/db/migrate';
 import { createContext } from './context';
 import { syncEbayListings } from './jobs/syncEbayListings';
+import { pullDeletionNotices } from './jobs/pullDeletionNotices';
 import { runReconciliation } from './jobs/reconcile';
 import { syncSalsifyProducts } from './jobs/syncSalsify';
 import { log } from './log';
@@ -13,6 +14,7 @@ export const JOBS = {
   salsifySync: { name: 'salsify-sync', cron: '15 2 * * *' }, // nightly full pull
   ebayListingsSync: { name: 'ebay-listings-sync', cron: '45 2 * * *' },
   reconcile: { name: 'reconcile', cron: '30 3 * * *' }, // after both syncs
+  deletionNotices: { name: 'ebay-deletion-notices', cron: '7 * * * *' }, // hourly, from the relay
 } as const;
 
 const ctx = createContext();
@@ -26,6 +28,7 @@ const handlers: Record<string, () => Promise<unknown>> = {
   [JOBS.salsifySync.name]: () => syncSalsifyProducts(ctx),
   [JOBS.ebayListingsSync.name]: () => syncEbayListings(ctx),
   [JOBS.reconcile.name]: () => runReconciliation(ctx),
+  [JOBS.deletionNotices.name]: () => pullDeletionNotices(ctx),
 };
 
 for (const job of Object.values(JOBS)) {

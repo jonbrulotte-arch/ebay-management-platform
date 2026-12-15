@@ -6,6 +6,7 @@ WORKDIR /app
 
 FROM base AS build
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc* ./
+COPY apps/relay/package.json apps/relay/
 COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
 COPY packages/config/package.json packages/config/
@@ -13,7 +14,8 @@ COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
 COPY packages/ebay/package.json packages/ebay/
 COPY packages/salsify/package.json packages/salsify/
-RUN pnpm install --frozen-lockfile
+# The Cloudflare relay Worker (apps/relay) is deployed with wrangler, not run on the server.
+RUN pnpm install --frozen-lockfile --filter '!@emp/relay'
 COPY . .
 # DATABASE_URL is only needed to satisfy env validation at build time; no connection is made.
 RUN DATABASE_URL=postgres://build:build@localhost:5432/build pnpm --filter @emp/web build

@@ -1,0 +1,18 @@
+// Cloudflare Worker that faces eBay so the platform server never has to be reachable from the
+// internet. See docs/DEPLOY.md §5. Deploy with: ./deploy/relay.sh deploy
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ebay-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": {
+    // Where the browser is sent after eBay sign-in: the platform as reached on your LAN.
+    "APP_URL": "http://10.0.10.106:8022",
+  },
+  // No id: wrangler creates the namespace on the first deploy and reuses it afterwards.
+  "kv_namespaces": [{ "binding": "NOTICES" }],
+  // Secrets (not in this file): RELAY_PULL_TOKEN, EBAY_DELETION_VERIFICATION_TOKEN.
+  // Set them with: ./deploy/relay.sh secrets  (reads deploy/.env)
+  "observability": { "enabled": true },
+}
