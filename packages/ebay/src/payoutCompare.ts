@@ -80,6 +80,8 @@ export interface CompareResult {
   extra: string[];
   columnDiffs: { column: string; count: number; examples: string[] }[];
   orderMatches: boolean;
+  /** First position where the row sequence differs (eBay row vs ours), if any. */
+  firstOrderDifference?: { index: number; ebay: string; ours: string };
 }
 
 /** Match rows on type/order/item/transaction/net (order-insensitive), then diff every column. */
@@ -147,6 +149,17 @@ export function comparePayoutReports(
     orderMatches:
       expected.length === actual.length &&
       expected.every((e, i) => rowKey(e) === rowKey(actual[i]!)),
+    firstOrderDifference: firstOrderDifference(expected, actual),
+  };
+}
+
+function firstOrderDifference(expected: string[][], actual: string[][]) {
+  const i = expected.findIndex((e, j) => !actual[j] || rowKey(e) !== rowKey(actual[j]));
+  if (i < 0) return undefined;
+  return {
+    index: i + 1,
+    ebay: describe(expected[i]!),
+    ours: actual[i] ? describe(actual[i]) : '(none)',
   };
 }
 
@@ -155,6 +168,14 @@ export function formatCompareResult(r: CompareResult, maxRows = 15): string {
     `Rows: eBay ${r.expectedRows}, ours ${r.actualRows}, matched ${r.matchedRows}, identical ${r.identicalRows}`,
     `Row order identical: ${r.orderMatches ? 'yes' : 'no'}`,
   ];
+  if (r.firstOrderDifference) {
+    const d = r.firstOrderDifference;
+    lines.push(
+      `  first difference at data row ${d.index}:`,
+      `    eBay: ${d.ebay}`,
+      `    ours: ${d.ours}`,
+    );
+  }
   const list = (title: string, items: string[]) => {
     if (!items.length) return;
     lines.push('', `${title} (${items.length}):`, ...items.slice(0, maxRows).map((s) => `  ${s}`));

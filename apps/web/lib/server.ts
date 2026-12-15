@@ -2,6 +2,7 @@ import 'server-only';
 import { loadEnv, requireEnv } from '@emp/config';
 import { createDb, DbTokenStore } from '@emp/db';
 import {
+  AccountClient,
   EbayOAuth,
   EbayRestClient,
   FinancesClient,
@@ -44,6 +45,7 @@ export function payoutDeps(): PayoutDeps {
     db: db(),
     finances: new FinancesClient(rest),
     fulfillment: new FulfillmentClient(rest),
+    account: new AccountClient(rest),
     timeZone: env.PAYOUT_REPORT_TIME_ZONE,
   };
 }

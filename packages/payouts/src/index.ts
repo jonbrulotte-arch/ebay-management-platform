@@ -5,11 +5,13 @@
 import { desc, eq, inArray } from 'drizzle-orm';
 import { appSetting, auditEvent, ebayConnection, payoutReportSent, type Db } from '@emp/db';
 import {
+  type AccountClient,
   buildPayoutReport,
   type FinancesClient,
   type FulfillmentClient,
   type Payout,
   payoutReportFileName,
+  transactionOrderId,
 } from '@emp/ebay';
 import type { GraphMailer } from '@emp/mail';
 
@@ -55,6 +57,8 @@ export interface PayoutDeps {
   db: Db;
   finances: FinancesClient;
   fulfillment: FulfillmentClient;
+  /** For the Store level in the subscription fee description; optional. */
+  account?: AccountClient;
   /** Time zone for dates inside the report. */
   timeZone: string;
   /** Time zone used to date the file name (the business's local date). */
@@ -83,18 +87,24 @@ export async function sellerUsername(db: Db): Promise<string> {
 export async function generatePayoutReport(
   deps: PayoutDeps,
   payoutOrId: Payout | string,
+  opts: { order?: 'date' | 'api' } = {},
 ): Promise<GeneratedPayoutReport> {
   const payout =
     typeof payoutOrId === 'string' ? await deps.finances.getPayout(payoutOrId) : payoutOrId;
   const transactions = await deps.finances.getPayoutTransactions(payout.payoutId);
-  const orderIds = transactions.map((t) => t.orderId).filter((id): id is string => !!id);
+  const orderIds = transactions.map(transactionOrderId).filter((id): id is string => !!id);
   const orders = orderIds.length ? await deps.fulfillment.getOrders(orderIds) : [];
+  const storeLevel = transactions.some((t) => t.transactionId.startsWith('INVOICE-'))
+    ? await deps.account?.storeLevel().catch(() => undefined)
+    : undefined;
   const report = buildPayoutReport({
     payout,
     sellerUsername: await sellerUsername(deps.db),
     transactions,
     orders,
     timeZone: deps.timeZone,
+    storeLevel,
+    order: opts.order,
   });
   return {
     payout,

@@ -183,6 +183,10 @@ export interface PayoutReportInput {
   orders: FulfillmentOrder[];
   /** Time zone used for dates; eBay US reports use Pacific time. */
   timeZone?: string;
+  /** eBay Store level for the subscription fee description, e.g. "PREMIUM" (Account API). */
+  storeLevel?: string;
+  /** Row order: newest first by transaction time (default), or as the Finances API returned them. */
+  order?: 'date' | 'api';
 }
 
 export interface PayoutReport {
@@ -216,13 +220,17 @@ export function buildPayoutReport(input: PayoutReportInput): PayoutReport {
       payout.payoutStatus,
   };
 
-  const sorted = [...input.transactions].sort(
-    (a, b) => Date.parse(b.transactionDate) - Date.parse(a.transactionDate),
-  );
+  const sorted =
+    input.order === 'api'
+      ? input.transactions
+      : [...input.transactions].sort(
+          (a, b) => Date.parse(b.transactionDate) - Date.parse(a.transactionDate),
+        );
 
   const rows: Row[] = [];
   for (const t of sorted) {
-    rows.push(...transactionRows(t, ordersById.get(t.orderId ?? ''), payoutCols, tz, unmapped));
+    const order = ordersById.get(transactionOrderId(t) ?? '');
+    rows.push(...transactionRows(t, order, payoutCols, tz, unmapped, input.storeLevel));
   }
 
   const grid = rows.map((r) => PAYOUT_REPORT_COLUMNS.map((c) => r[c] ?? '--'));
@@ -233,24 +241,60 @@ export function buildPayoutReport(input: PayoutReportInput): PayoutReport {
   };
 }
 
+/** The order a transaction belongs to: its orderId, or an ORDER_ID reference (e.g. ad fees). */
+export function transactionOrderId(t: FinanceTransaction): string | undefined {
+  return t.orderId ?? t.references?.find((r) => r.referenceType === 'ORDER_ID')?.referenceId;
+}
+
+/** Line price after promotions (volume pricing, coupons): what eBay shows as Item subtotal. */
+function itemSubtotal(ol: FulfillmentLineItem): string | undefined {
+  if (ol.discountedLineItemCost?.value) return formatAmount(ol.discountedLineItemCost.value);
+  if (!ol.lineItemCost?.value) return undefined;
+  const discount = (ol.appliedPromotions ?? []).reduce(
+    (n, p) => n + Math.abs(toCents(p.discountAmount?.value)),
+    0,
+  );
+  return discount
+    ? centsToAmount(toCents(ol.lineItemCost.value) - discount)
+    : formatAmount(ol.lineItemCost.value);
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const shortDay = (ymd: string) => {
+  const [, m, d] = ymd.split('-').map(Number);
+  return `${MONTHS[m! - 1]} ${d}`;
+};
+
+/** "Store (Premium): Subscription Fee Nov 30-Dec 30" from an invoice memo "2026-11-30 - 2026-12-30". */
+function storeSubscriptionDescription(memo: string, level: string | undefined): string | undefined {
+  const m = /^(\d{4}-\d{2}-\d{2}) - (\d{4}-\d{2}-\d{2})$/.exec(memo.trim());
+  if (!m) return undefined;
+  const store = level ? `Store (${titleCase(level)})` : 'Store';
+  return `${store}: Subscription Fee ${shortDay(m[1]!)}-${shortDay(m[2]!)}`;
+}
+
 function transactionRows(
   t: FinanceTransaction,
   order: FulfillmentOrder | undefined,
   payoutCols: Row,
   tz: string,
   unmapped: Set<string>,
+  storeLevel: string | undefined,
 ): Row[] {
   const credit = t.bookingEntry !== 'DEBIT';
   const signed = (v: string) => formatAmount(credit ? v : negate(v));
   const refs = t.references ?? [];
   const ref = (type: string) => refs.find((r) => r.referenceType === type)?.referenceId;
-  const orderId = t.orderId ?? ref('ORDER_ID');
+  const orderId = transactionOrderId(t);
   const isOrderType = ['SALE', 'REFUND', 'CREDIT', 'DISPUTE'].includes(t.transactionType);
   const isClaim =
     t.transactionType === 'REFUND' && refs.some((r) => CLAIM_REFERENCES.has(r.referenceType ?? ''));
 
-  const shipTo = order?.fulfillmentStartInstructions?.[0]?.shippingStep?.shipTo;
-  const addr = shipTo?.contactAddress;
+  // eBay International Shipping orders ship to a US hub; the report shows the buyer's address.
+  const instruction = order?.fulfillmentStartInstructions?.[0];
+  const shipTo = instruction?.shippingStep?.shipTo;
+  const finalDestination = instruction?.finalDestinationAddress;
+  const addr = finalDestination ?? shipTo?.contactAddress;
   const base: Row = {
     ...payoutCols,
     'Transaction creation date': formatReportDate(t.transactionDate, tz),
@@ -259,7 +303,9 @@ function transactionRows(
     'Legacy order ID': orderId ? (order?.legacyOrderId ?? orderId) : undefined,
     'Buyer username': t.buyer?.username ?? order?.buyer?.username,
     'Buyer name': orderId
-      ? (shipTo?.fullName ?? order?.buyer?.buyerRegistrationAddress?.fullName)
+      ? finalDestination
+        ? (order?.buyer?.buyerRegistrationAddress?.fullName ?? shipTo?.fullName)
+        : (shipTo?.fullName ?? order?.buyer?.buyerRegistrationAddress?.fullName)
       : undefined,
     ...(isOrderType
       ? {
@@ -327,7 +373,7 @@ function transactionRows(
         'Item title': ol?.title,
         'Custom label': ol?.sku,
         Quantity: ol?.quantity !== undefined ? String(ol.quantity) : undefined,
-        'Item subtotal': ol?.lineItemCost ? formatAmount(ol.lineItemCost.value) : undefined,
+        'Item subtotal': ol ? itemSubtotal(ol) : undefined,
         'Shipping and handling': ol?.deliveryCost?.shippingCost
           ? formatAmount(ol.deliveryCost.shippingCost.value)
           : undefined,
@@ -379,22 +425,22 @@ function transactionRows(
   }
 
   // Fees, shipping labels, transfers, adjustments: net = gross.
-  const subscription = /SUBSCRIPTION/i.test(t.feeType ?? '');
+  // Account-level invoices (the Store subscription) use "Fee ID <n>"; per-item fees keep "FEE-<n>".
+  const invoice = t.transactionId.startsWith('INVOICE-');
+  const memo = t.transactionMemo?.trim();
+  const description =
+    (invoice && memo ? storeSubscriptionDescription(memo, storeLevel) : undefined) ??
+    (memo ? `${memo} ` : t.feeType ? `${titleCase(t.feeType)} ` : undefined);
   return [
     {
       ...base,
       ...txnCols,
       'Item ID': ref('ITEM_ID'),
       'Gross transaction amount': net,
-      'Reference ID':
-        t.transactionType === 'NON_SALE_CHARGE'
-          ? subscription
-            ? `Fee ID ${t.transactionId.replace(/^FEE-/, '')}`
-            : t.transactionId.startsWith('FEE-')
-              ? t.transactionId
-              : `FEE-${t.transactionId}`
-          : t.transactionId,
-      Description: t.transactionMemo ?? (t.feeType ? `${titleCase(t.feeType)} ` : undefined),
+      'Reference ID': invoice
+        ? `Fee ID ${t.transactionId.slice('INVOICE-'.length)}`
+        : t.transactionId,
+      Description: description,
     },
   ];
 }

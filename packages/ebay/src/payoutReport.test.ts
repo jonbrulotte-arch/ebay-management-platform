@@ -88,23 +88,23 @@ const transactions: FinanceTransaction[] = [
     ],
   },
   {
-    transactionId: '8212641853516_11',
+    transactionId: 'FEE-8212641853516_11',
     transactionType: 'NON_SALE_CHARGE',
     bookingEntry: 'DEBIT',
     feeType: 'INSERTION_FEE',
     amount: usd('0.10'),
     transactionDate: '2026-12-08T09:00:00.000Z',
-    transactionMemo: 'Insertion Fee ',
+    transactionMemo: 'Insertion Fee',
     references: [{ referenceId: '168847820644', referenceType: 'ITEM_ID' }],
   },
   {
-    transactionId: '8196705229816_11',
+    transactionId: 'INVOICE-8196705229816_11',
     transactionType: 'NON_SALE_CHARGE',
     bookingEntry: 'DEBIT',
-    feeType: 'STORE_SUBSCRIPTION_FEE',
+    feeType: 'OTHER_FEES',
     amount: usd('59.95'),
     transactionDate: '2026-12-01T12:00:00.000Z',
-    transactionMemo: 'Store (Premium): Subscription Fee Nov 30-Dec 30',
+    transactionMemo: '2026-11-30 - 2026-12-30',
   },
 ];
 
@@ -180,6 +180,7 @@ const report = buildPayoutReport({
   sellerUsername: 'rakdistribution',
   transactions,
   orders,
+  storeLevel: 'PREMIUM',
 });
 const byCol = (r: string[]) =>
   Object.fromEntries(PAYOUT_REPORT_COLUMNS.map((c, i) => [c, r[i]]).filter(([, v]) => v !== '--'));
@@ -317,6 +318,108 @@ describe('buildPayoutReport', () => {
     expect(
       payoutReportFileName('7911541132', new Date('2026-12-15T20:00:00Z'), 'America/New_York'),
     ).toBe('Payout_7911541132_20261215.csv');
+  });
+});
+
+describe('buildPayoutReport: details found against a real export', () => {
+  const r = buildPayoutReport({
+    payout,
+    sellerUsername: 's',
+    transactions: [
+      {
+        transactionId: 'FEE-1_11',
+        transactionType: 'NON_SALE_CHARGE',
+        bookingEntry: 'DEBIT',
+        feeType: 'AD_FEE',
+        amount: usd('0.87'),
+        transactionDate: '2026-12-06T18:00:00.000Z',
+        transactionMemo: 'Promoted Listings - General fee',
+        references: [
+          { referenceId: '168843132523', referenceType: 'ITEM_ID' },
+          { referenceId: 'O-INTL', referenceType: 'ORDER_ID' },
+        ],
+      },
+      {
+        transactionId: 'T',
+        orderId: 'O-INTL',
+        buyer: { username: 'nordic' },
+        transactionType: 'SALE',
+        bookingEntry: 'CREDIT',
+        amount: usd('7.00'),
+        transactionDate: '2026-12-05T18:00:00.000Z',
+        orderLineItems: [{ lineItemId: 'L', marketplaceFees: [] }],
+      },
+    ],
+    orders: [
+      {
+        orderId: 'O-INTL',
+        buyer: { username: 'nordic', buyerRegistrationAddress: { fullName: 'Kari Nordmann' } },
+        fulfillmentStartInstructions: [
+          {
+            shippingStep: {
+              shipTo: {
+                fullName: 'Kari Nordmann EIS-123',
+                contactAddress: {
+                  city: 'Hub',
+                  stateOrProvince: 'IL',
+                  postalCode: '60000',
+                  countryCode: 'US',
+                },
+              },
+            },
+            finalDestinationAddress: {
+              city: 'Larvik',
+              stateOrProvince: 'vestfold',
+              postalCode: '3256',
+              countryCode: 'NO',
+            },
+          },
+        ],
+        lineItems: [
+          {
+            lineItemId: 'L',
+            lineItemCost: usd('9.99'),
+            appliedPromotions: [{ discountAmount: usd('0.80') }],
+          },
+        ],
+      },
+    ],
+  });
+  const [fee, sale] = r.rows.map(byCol);
+
+  it('fills buyer details on ad fees from the referenced order, with no ship-to', () => {
+    expect(fee).toMatchObject({
+      'Order number': 'O-INTL',
+      'Buyer username': 'nordic',
+      'Buyer name': 'Kari Nordmann',
+      Description: 'Promoted Listings - General fee ',
+      'Reference ID': 'FEE-1_11',
+    });
+    expect(fee!['Ship to country']).toBeUndefined();
+  });
+
+  it("uses the buyer's final destination for eBay International Shipping orders", () => {
+    expect(sale).toMatchObject({
+      'Buyer name': 'Kari Nordmann',
+      'Ship to city': 'Larvik',
+      'Ship to province/region/state': 'vestfold',
+      'Ship to country': 'NO',
+    });
+  });
+
+  it('shows the item subtotal after promotions', () => {
+    expect(sale!['Item subtotal']).toBe('9.19');
+  });
+
+  it('keeps API order when asked', () => {
+    const api = buildPayoutReport({
+      payout,
+      sellerUsername: 's',
+      transactions: [...transactions].reverse(),
+      orders,
+      order: 'api',
+    });
+    expect(api.rows[0]![37]).toBe('Fee ID 8196705229816_11');
   });
 });
 

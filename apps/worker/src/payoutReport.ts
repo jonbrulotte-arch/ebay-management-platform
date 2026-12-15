@@ -10,7 +10,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { comparePayoutReports, formatCompareResult } from '@emp/ebay';
+import { comparePayoutReports, formatCompareResult, transactionOrderId } from '@emp/ebay';
 import { parseRecipients } from '@emp/mail';
 import { generatePayoutReport, sendPayoutReports } from '@emp/payouts';
 import { createContext } from './context';
@@ -67,9 +67,19 @@ try {
       console.log(`Fee types with no report column: ${report.unmappedFeeTypes.join(', ')}`);
     }
     if (args.compare) {
-      console.log(
-        formatCompareResult(comparePayoutReports(await readFile(args.compare, 'utf8'), report.csv)),
-      );
+      const ebayCsv = await readFile(args.compare, 'utf8');
+      const result = comparePayoutReports(ebayCsv, report.csv);
+      console.log(formatCompareResult(result));
+      if (!result.orderMatches) {
+        const apiOrder = await generatePayoutReport(deps, args.payout, { order: 'api' });
+        const alt = comparePayoutReports(ebayCsv, apiOrder.csv);
+        console.log(
+          `\nRow order using eBay's API order instead of newest-first: ${alt.orderMatches ? 'IDENTICAL' : 'also different'}` +
+            (alt.firstOrderDifference
+              ? ` (first difference at row ${alt.firstOrderDifference.index})`
+              : ''),
+        );
+      }
       console.log('\nTransaction shapes from eBay (no buyer details):');
       for (const line of await describeTransactions(deps, args.payout)) console.log(`  ${line}`);
     }
@@ -113,5 +123,32 @@ async function describeTransactions(deps: ReturnType<typeof ctx.payoutDeps>, pay
     ].join(' ');
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return [...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} × ${k}`);
+  const lines = [...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} × ${k}`);
+
+  // Order-level shapes for the remaining columns (seller tax, international, discounts).
+  const orderIds = [...new Set(txns.map(transactionOrderId).filter((x): x is string => !!x))];
+  const orders = await deps.fulfillment.getOrders(orderIds);
+  const oc = new Map<string, number>();
+  const bump = (k: string) => oc.set(k, (oc.get(k) ?? 0) + 1);
+  for (const o of orders) {
+    const fsi = o.fulfillmentStartInstructions?.[0];
+    if (fsi?.finalDestinationAddress) {
+      bump(
+        `international order: finalDestination country=${fsi.finalDestinationAddress.countryCode ?? '-'} ` +
+          `state=${fsi.finalDestinationAddress.stateOrProvince ? 'y' : 'n'} ` +
+          `shipTo name ${fsi.shippingStep?.shipTo?.fullName === o.buyer?.buyerRegistrationAddress?.fullName ? '=' : '≠'} registration name`,
+      );
+    }
+    for (const li of o.lineItems ?? []) {
+      if (li.taxes?.length) {
+        bump(
+          `line with seller taxes: ${li.taxes.map((x) => `${x.taxType ?? '?'}=${x.amount?.value ?? '?'}`).join('+')} ` +
+            `(order ${o.orderId})`,
+        );
+      }
+      if (li.appliedPromotions?.length) bump('line with appliedPromotions');
+      if (li.discountedLineItemCost) bump('line with discountedLineItemCost');
+    }
+  }
+  return [...lines, '', ...[...oc].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} × ${k}`)];
 }

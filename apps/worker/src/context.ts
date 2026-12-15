@@ -1,6 +1,7 @@
 import { loadEnv, requireEnv, type Env } from '@emp/config';
 import { createDb, DbTokenStore, type Db } from '@emp/db';
 import {
+  AccountClient,
   EbayOAuth,
   EbayRestClient,
   FinancesClient,
@@ -52,6 +53,7 @@ export function createContext(env: Env = loadEnv()): Context {
         db,
         finances: new FinancesClient(rest),
         fulfillment: new FulfillmentClient(rest),
+        account: new AccountClient(rest),
         timeZone: env.PAYOUT_REPORT_TIME_ZONE,
       };
     },

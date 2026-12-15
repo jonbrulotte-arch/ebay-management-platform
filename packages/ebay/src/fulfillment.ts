@@ -17,6 +17,8 @@ export interface FulfillmentLineItem {
   title?: string;
   quantity?: number;
   lineItemCost?: Money;
+  discountedLineItemCost?: Money;
+  appliedPromotions?: { discountAmount?: Money; promotionId?: string; description?: string }[];
   deliveryCost?: { shippingCost?: Money; handlingCost?: Money };
   taxes?: { amount?: Money; taxType?: string }[];
   ebayCollectAndRemitTaxes?: { amount?: Money; taxType?: string; collectionMethod?: string }[];
@@ -31,6 +33,8 @@ export interface FulfillmentOrder {
   };
   fulfillmentStartInstructions?: {
     shippingStep?: { shipTo?: { fullName?: string; contactAddress?: FulfillmentAddress } };
+    /** Buyer's real address when eBay International Shipping routes the order via a US hub. */
+    finalDestinationAddress?: FulfillmentAddress;
   }[];
   lineItems?: FulfillmentLineItem[];
 }
