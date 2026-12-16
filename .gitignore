@@ -13,3 +13,4 @@ next-env.d.ts
 .dev.vars
 .wrangler/
 !deploy/.env.cloudflare.example
+backups/

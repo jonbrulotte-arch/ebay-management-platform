@@ -9,9 +9,13 @@ pnpm install
 cp .env.example .env          # then fill in the values below
 docker compose up -d postgres
 pnpm db:migrate
-pnpm dev:web                  # http://localhost:3000 (HTTP Basic: ADMIN_USER / ADMIN_PASSWORD)
-pnpm dev:worker               # nightly sync + reconciliation schedules
+pnpm dev:web                  # http://localhost:3000
+pnpm dev:worker               # nightly sync, reconciliation, payout log and backup schedules
+pnpm --filter @emp/worker users create-admin --email you@example.com   # prints a link to set your password
 ```
+
+Backups need the PostgreSQL 16 client tools (`pg_dump`, `pg_restore`, `psql`) on your PATH; they are
+written to `BACKUP_DIR` (default `./backups`).
 
 Generate `TOKEN_ENCRYPTION_KEY` with `openssl rand -base64 32`. Keep it secret and stable: changing
 it makes stored eBay tokens unreadable, and you will have to reconnect eBay.

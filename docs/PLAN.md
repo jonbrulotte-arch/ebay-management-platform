@@ -225,7 +225,16 @@ Listings created through the Sell Inventory API can't be fully edited in Seller 
 - Finances API sync for payouts and transactions.
 - CSV/XLSX generator, email delivery, schedule configuration, run history, resend, and failure alerts.
 - **Exit criteria:** the report arrives at the designated address on schedule and the payout totals match Seller Hub.
-- **Status (Dec 2026):** built and verified against a real Seller Hub export (payout 7911541132, 713 rows): 709 rows identical, every amount, fee, tax, date, item and address equal. Known cosmetic differences: the order of rows within a day (eBay's order isn't derivable from the API) and the capitalization/format of the buyer name on 4 international-order rows. Emailed through Microsoft Graph every Tuesday at 9:00 AM ET (recipients on the Settings page), tracks which payouts were sent, supports manual resend. Remaining: Microsoft 365 app registration and recipients (`docs/DEPLOY.md` §9).
+- **Status (Dec 2026):** built and verified against a real Seller Hub export (payout 7911541132, 713 rows): 709 rows identical, every amount, fee, tax, date, item and address equal. Known cosmetic differences: the order of rows within a day (eBay's order isn't derivable from the API) and the capitalization/format of the buyer name on 4 international-order rows. Emailed through Microsoft Graph every Tuesday at 9:00 AM ET (recipients on the Settings page), tracks which payouts were sent, supports manual resend. Remaining: Microsoft 365 app registration and recipients (`docs/DEPLOY.md` §9). **Payout log:** each completed payout's CSV is kept for download on the Payouts page (12 weeks by default, set on Settings).
+
+### Platform foundation (Dec 2026)
+
+Built on the starter design system (`docs/design-system.md`):
+
+- **Multi-user sign-in:** email and password, invitations and password resets by email (or a copyable link when mail isn't configured), lockout after 5 failed attempts, server-side sessions that end immediately when an account is disabled.
+- **Role-based access control:** permissions defined in code and checked on the server by every page, action and API route; roles (built-in Admin / Manager / Viewer plus custom ones) are editable in Admin → Roles; nobody can grant a permission they don't hold; the last Admin is protected.
+- **Audit log** of sign-ins, user and role changes, payout sends and downloads, backups and restores.
+- **Backup and restore:** nightly encrypted `pg_dump` with 14/8/12 daily/weekly/monthly retention, monthly test restore into a scratch database, one-click restore that first saves the current data, and a command-line fallback. Next step: copy backups off the server (e.g. to cloud storage).
 
 ### Phase 2: Salsify → eBay Onboarding (weeks 3–7) — _core_
 

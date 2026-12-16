@@ -116,16 +116,16 @@ sed -i "s|^EBAY_RELAY_TOKEN=.*|EBAY_RELAY_TOKEN=$(openssl rand -hex 32)|" deploy
 
 Then edit `deploy/.env` (`nano deploy/.env`) and set:
 
-| Variable                                                 | Value                                        |
-| -------------------------------------------------------- | -------------------------------------------- |
-| `APP_BASE_URL`                                           | `http://10.0.10.106:8022` (the default)      |
-| `ADMIN_USER` / `ADMIN_PASSWORD`                          | Your dashboard login (use a strong password) |
-| `EBAY_CLIENT_ID` / `EBAY_CLIENT_SECRET` / `EBAY_RU_NAME` | Filled in during §6; leave blank for now     |
-| `EBAY_RELAY_URL`                                         | Filled in during §5                          |
-| `SALSIFY_ORG_ID` / `SALSIFY_API_TOKEN`                   | From Salsify (see `docs/SETUP.md` §2)        |
+| Variable                                                 | Value                                    |
+| -------------------------------------------------------- | ---------------------------------------- |
+| `APP_BASE_URL`                                           | `http://10.0.10.106:8022` (the default)  |
+| `EBAY_CLIENT_ID` / `EBAY_CLIENT_SECRET` / `EBAY_RU_NAME` | Filled in during §6; leave blank for now |
+| `EBAY_RELAY_URL`                                         | Filled in during §5                      |
+| `SALSIFY_ORG_ID` / `SALSIFY_API_TOKEN`                   | From Salsify (see `docs/SETUP.md` §2)    |
 
 **Back up `TOKEN_ENCRYPTION_KEY` and `POSTGRES_PASSWORD`** in your password manager.
-If you lose the key, stored eBay tokens can't be read and you'll have to reconnect eBay.
+If you lose the key, stored eBay tokens can't be read and you'll have to reconnect eBay, and **no
+database backup can be restored** (backups are encrypted with it).
 If you lose the password, you lose access to the database volume.
 
 ## 4. Build and start the platform
@@ -149,8 +149,23 @@ You should see:
 curl -s http://10.0.10.106:8022/api/health
 ```
 
-The health check should return `{"ok":true}`. The dashboard is at `http://10.0.10.106:8022`, with the
-`ADMIN_USER` / `ADMIN_PASSWORD` login.
+The health check should return `{"ok":true}`. The platform is at `http://10.0.10.106:8022`.
+
+### 4a. Create the first Admin (one time)
+
+Sign-in is by email and password, one account per person. Create the first Admin from the server;
+it prints a one-time link (valid 7 days) where you choose your password:
+
+```bash
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec worker node_modules/.bin/tsx src/users.ts create-admin --email you@yourcompany.com --name "Your Name"
+```
+
+Open the link, choose a password (at least 12 characters), and you're in. Invite everyone else from
+**Admin → Users** (see [Users, roles and sign-in](#users-roles-and-sign-in)).
+
+> **Upgrading from the version with the browser password pop-up (HTTP Basic)?** `ADMIN_USER` and
+> `ADMIN_PASSWORD` are no longer used; delete them from `deploy/.env`. After `emp up -d --build`, run
+> the command above once.
 
 ## 5. Deploy the relay Worker
 
@@ -277,6 +292,11 @@ the payout report you download from Seller Hub. Recipients are set on the **Sett
 Payouts still in progress are picked up the following week. The first run only looks back 8 days,
 so it doesn't resend old payouts.
 
+**Payout log.** Separately, every morning the worker saves each completed payout's CSV to the
+**Payouts** page, where anyone with the Viewer role or above can download it. It keeps 12 weeks by
+default (change it on **Settings**), whether or not email is set up. The same email also invites
+users and sends password resets, so set it up even if nobody needs the weekly report.
+
 ### 9a. Register an app in Microsoft Entra ID (one time, as a Microsoft 365 admin)
 
 1. Go to **entra.microsoft.com → Identity → Applications → App registrations → New registration**.
@@ -361,25 +381,72 @@ alias emp='docker compose -f /home/jsadmin/jsproducts/ebay-platform/deploy/docke
 | Update to the latest `main` | `cd /home/jsadmin/jsproducts/ebay-platform && git pull && emp up -d --build && ./deploy/relay.sh deploy` |
 | Relay live logs             | `./deploy/relay.sh tail`                                                                                 |
 
-### Backups
+### Users, roles and sign-in
 
-The database holds eBay tokens, sync history and, later, payouts and orders. Take a nightly dump:
+- **Invite** people from **Admin → Users**: email, name and role. They get an email with a one-time
+  link (valid 7 days) to choose their password. If email isn't set up (§9), the page shows the link
+  for you to send them yourself.
+- **Roles** (**Admin → Roles**): every page and action checks a permission on the server.
+
+  | Role    | Can                                                                                                       |
+  | ------- | --------------------------------------------------------------------------------------------------------- |
+  | Admin   | Everything, including users, roles, backups and restores. Always has every permission, including new ones |
+  | Manager | Day-to-day work: dashboard, payouts (view, email, settings), connect eBay, audit log                      |
+  | Viewer  | Dashboard and the payout log (view and download CSVs)                                                     |
+
+  You can add your own roles. Nobody can grant a permission they don't have, and the last active
+  Admin can't be demoted or disabled.
+
+- **Forgot password:** the sign-in page emails a reset link (valid 1 hour). An Admin can also send a
+  24-hour reset link from **Users** (the key icon).
+- **Leaving staff:** disable the account in **Users**. They're signed out everywhere immediately.
+- **Security:** sessions end after 12 hours idle or 7 days; 5 wrong passwords lock the account for
+  15 minutes. Everything is recorded in **Admin → Audit log**.
+- **Locked out with no email?** From the server:
+
+  ```bash
+  emp exec worker node_modules/.bin/tsx src/users.ts reset-link --email you@yourcompany.com
+  ```
+
+  `users.ts unlock --email …` clears a lock, and `users.ts list` lists accounts.
+
+### Backups and restore
+
+The platform backs itself up: every night at 1:30 AM ET the worker writes an encrypted `pg_dump`
+(AES-256-GCM, keyed from `TOKEN_ENCRYPTION_KEY`) to the `backups` Docker volume. It keeps 14 daily,
+8 weekly and 12 monthly backups (manual ones 90 days), and on the 1st of each month it test-restores
+the newest into a scratch database to prove it works.
+
+**Admin → Backups** lists them, with **Back up now**, **Download**, **Test restore**, **Restore**
+and **Delete**. A restore first takes a "pre-restore" backup of the current data, so it can be
+undone by restoring that one.
+
+The same from the server (useful if the web app won't start):
+
+| Task                 | Command                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| List                 | `emp exec worker node_modules/.bin/tsx src/backup.ts list`                                  |
+| Back up now          | `emp exec worker node_modules/.bin/tsx src/backup.ts create`                                |
+| Test restore         | `emp exec worker node_modules/.bin/tsx src/backup.ts verify --id 12`                        |
+| Restore              | `emp exec worker node_modules/.bin/tsx src/backup.ts restore --id 12 --yes`                 |
+| Plain `pg_dump` file | `emp exec worker node_modules/.bin/tsx src/backup.ts decrypt --id 12 --out /backups/x.dump` |
+
+**Off-server copies.** The backups live on this server, so a lost disk loses them too. Every so
+often, download one (Admin → Backups → Download) or copy the volume's files somewhere else:
 
 ```bash
-sudo mkdir -p /var/backups/ebay-platform && sudo chown $USER /var/backups/ebay-platform
+docker run --rm -v ebay-platform_backups:/backups -v "$PWD":/out alpine cp -r /backups /out/backups-copy
 ```
 
-```bash
-(crontab -l 2>/dev/null; echo '0 1 * * * docker compose -f /home/jsadmin/jsproducts/ebay-platform/deploy/docker-compose.yml --env-file /home/jsadmin/jsproducts/ebay-platform/deploy/.env exec -T postgres pg_dump -U emp -Fc emp > /var/backups/ebay-platform/emp-$(date +\%F).dump && find /var/backups/ebay-platform -name "*.dump" -mtime +14 -delete') | crontab -
-```
+To restore on a new server: deploy as usual with the **same `deploy/.env`** (the backups can only be
+opened with its `TOKEN_ENCRYPTION_KEY`), copy the file into the volume, then
+`emp exec worker node_modules/.bin/tsx src/backup.ts import --file /backups/<file>` and restore the
+id it prints.
 
-To restore a dump:
+Keep a copy of `deploy/.env` and `deploy/.env.cloudflare` in your password manager.
 
-```bash
-docker compose -f /home/jsadmin/jsproducts/ebay-platform/deploy/docker-compose.yml --env-file /home/jsadmin/jsproducts/ebay-platform/deploy/.env exec -T postgres pg_restore -U emp -d emp --clean --if-exists < /var/backups/ebay-platform/emp-YYYY-MM-DD.dump
-```
-
-Also keep a copy of `deploy/.env` and `deploy/.env.cloudflare` in your password manager.
+> If you set up the older nightly `pg_dump` cron job from a previous version of this guide, you can
+> remove it (`crontab -e`) and delete `/var/backups/ebay-platform`.
 
 ### Troubleshooting
 
@@ -387,7 +454,10 @@ Also keep a copy of `deploy/.env` and `deploy/.env.cloudflare` in your password 
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `postgres` unhealthy on first start                           | `POSTGRES_PASSWORD` was empty. Fill it in (§3), run `emp down -v` (**only** before any real data exists), then `emp up -d`.                                                                                                   |
 | `migrate` exited non-zero                                     | `emp logs migrate`. Usually `POSTGRES_PASSWORD` changed after the volume was created.                                                                                                                                         |
-| Dashboard returns 503 "ADMIN_PASSWORD is not set"             | Set it in `deploy/.env`, then `emp up -d`.                                                                                                                                                                                    |
+| Sign-in page says "No users yet"                              | Create the first Admin (§4a).                                                                                                                                                                                                 |
+| Invitation or reset link "invalid, already used, or expired"  | Links work once. Invitations last 7 days, resets 1 hour (24 hours when an Admin sends one). Send a new one from Admin → Users.                                                                                                |
+| Backups page: "pg_dump is not installed"                      | The image is out of date: `emp up -d --build`.                                                                                                                                                                                |
+| Backup restore: "made with a different TOKEN_ENCRYPTION_KEY"  | `deploy/.env` has a different key from the server that made the backup. Put the original key back.                                                                                                                            |
 | `relay.sh`: "Missing deploy/.env.cloudflare" or an auth error | Check the Account ID and that the API token uses the "Edit Cloudflare Workers" template.                                                                                                                                      |
 | eBay "Send Test Notification" fails                           | Run the `curl` from §5 step 6. The endpoint in eBay must be exactly `RELAY/ebay/account-deletion`, and the token must match `EBAY_DELETION_VERIFICATION_TOKEN`. After changing the token, re-run `./deploy/relay.sh secrets`. |
 | Worker log: "relay not configured"                            | `EBAY_RELAY_URL` / `EBAY_RELAY_TOKEN` are empty in `deploy/.env`; run `emp up -d` after setting them.                                                                                                                         |

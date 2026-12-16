@@ -8,15 +8,22 @@ A personal command center for the eBay store. It onboards Salsify products to eB
 
 ## Layout
 
-| Path               | What                                                                                                      |
-| ------------------ | --------------------------------------------------------------------------------------------------------- |
-| `apps/web`         | Next.js dashboard, eBay OAuth connect/callback, account-deletion endpoint                                 |
-| `apps/worker`      | pg-boss jobs: Salsify sync, eBay listing sync, reconciliation, deletion-notice pull; `pnpm discovery` CLI |
-| `packages/ebay`    | eBay OAuth, Trading API client, Marketplace Account Deletion helpers                                      |
-| `packages/salsify` | Salsify REST client, property names, product normalization                                                |
-| `packages/db`      | Drizzle schema, migrations, encrypted token store                                                         |
-| `packages/core`    | Pure logic: reconciliation, category breakdown, field coverage, crypto, CSV                               |
-| `packages/config`  | Environment validation                                                                                    |
+| Path               | What                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------ |
+| `apps/web`         | Next.js app: sign-in, dashboard, payouts log, admin (users, roles, backups, audit), eBay OAuth         |
+| `apps/worker`      | pg-boss jobs (syncs, reconciliation, payout report and log, backups); `users`, `backup` and other CLIs |
+| `packages/auth`    | Users, roles and permissions (RBAC), sessions, invitations and password resets                         |
+| `packages/backup`  | Encrypted `pg_dump` backups, test restores, restore and retention                                      |
+| `packages/payouts` | Payout report: build, email and keep each payout's CSV                                                 |
+| `packages/ebay`    | eBay OAuth, Trading, Finances, Fulfillment and Account API clients, payout CSV builder                 |
+| `packages/mail`    | Microsoft Graph mail                                                                                   |
+| `packages/salsify` | Salsify REST client, property names, product normalization                                             |
+| `packages/db`      | Drizzle schema, migrations, encrypted token store                                                      |
+| `packages/core`    | Pure logic: reconciliation, category breakdown, field coverage, crypto, CSV                            |
+| `packages/config`  | Environment validation                                                                                 |
+
+The UI follows the Sympl design system: see [docs/design-system.md](docs/design-system.md) and
+[CLAUDE.md](CLAUDE.md).
 
 ## Commands
 
