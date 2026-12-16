@@ -524,9 +524,12 @@ export async function mapListing(
       severity: 'error',
     });
 
-  const draftChanged = JSON.stringify(row.draft) !== JSON.stringify(mapped.draft);
+  const draftChanged = canonicalJson(row.draft) !== canonicalJson(mapped.draft);
+  // A listing eBay rejected stays rejected until it changes (someone fixed it here or in
+  // Salsify) or is reset with Check again; then it is checked like any other.
+  const stillRejected = row.state === 'failed' && !draftChanged;
   const state: ListingState =
-    row.state === 'held' || row.state === 'failed'
+    row.state === 'held' || stillRejected
       ? (row.state as ListingState)
       : hasErrors(mapped.problems)
         ? 'error'
@@ -542,9 +545,27 @@ export async function mapListing(
       mappedAt: deps.now?.() ?? new Date(),
       updatedAt: deps.now?.() ?? new Date(),
       ...(draftChanged ? { verifiedAt: null, verifyResult: null } : {}),
+      // eBay's rejection is in the audit log; it no longer describes the changed listing.
+      ...(row.state === 'failed' && !stillRejected ? { lastError: null } : {}),
     })
     .where(eq(onboardingListing.id, id));
   return mapped;
+}
+
+/**
+ * JSON with object keys sorted, to compare a draft with one read back from jsonb (which reorders
+ * keys and drops undefined values, as JSON.stringify also does).
+ */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v as Record<string, unknown>).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0,
+          ),
+        )
+      : v,
+  );
 }
 
 /** Re-map every listing that has not been sent to eBay. */

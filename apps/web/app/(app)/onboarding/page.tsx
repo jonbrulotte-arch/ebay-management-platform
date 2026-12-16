@@ -25,7 +25,13 @@ import {
 import { can, requireUser } from '@/lib/auth';
 import { db } from '@/lib/server';
 import { cn } from '@/lib/utils';
-import { groupFamily, groupSelected, publishSelected, refreshBoard } from './actions';
+import {
+  groupFamily,
+  groupSelected,
+  publishSelected,
+  recheckSelected,
+  refreshBoard,
+} from './actions';
 import { PublishTicked, SelectAll, TickedCount } from './selection';
 import { errorsOf, money, StateBadge, warningsOf } from './state';
 
@@ -339,6 +345,17 @@ export default async function OnboardingPage({
                 <Table2 className="h-4 w-4" />
                 Bulk edit ticked
               </button>
+              {view === 'attention' ? (
+                <SubmitButton
+                  size="sm"
+                  variant="outline"
+                  formAction={recheckSelected}
+                  pending="Checking…"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  Check ticked again
+                </SubmitButton>
+              ) : null}
               {view === 'ready' && canPublishNow ? (
                 <PublishTicked form="selected" action={publishSelected} />
               ) : null}

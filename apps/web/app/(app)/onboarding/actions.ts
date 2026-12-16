@@ -463,3 +463,50 @@ export async function syncSalsify(form: FormData) {
     return msg;
   });
 }
+
+/** Check a listing eBay rejected again, and publish it straight away if it is now ready. */
+export async function resubmit(form: FormData) {
+  const id = listingId(form);
+  await run(listingPath(id), async () => {
+    const user = await assertPermission('listings.publish');
+    await assertPermission('salsify.writeback');
+    await resetFailed(db(), id);
+    const mapped = await mapListing(onboardingDeps(), id);
+    await audit(db(), { userId: user.id, action: 'onboarding.retry', target: `listing:${id}` });
+    const errors = mapped?.problems.filter((p) => p.severity === 'error').length ?? 0;
+    if (errors)
+      throw new Error(`Not sent: ${errors} problem${errors === 1 ? '' : 's'} left to fix first.`);
+    const r = await publishListing(onboardingDeps(), id, user.id);
+    if (!r.ok) throw new Error(r.error ?? 'Publishing failed');
+    return r.writtenBack
+      ? `Published as eBay item ${r.itemId} and written back to Salsify.`
+      : `Published as eBay item ${r.itemId}. Writing back to Salsify failed; it is retried every 15 minutes.`;
+  });
+}
+
+/** Check the ticked listings again, including ones eBay rejected; fixed ones become Ready. */
+export async function recheckSelected(form: FormData) {
+  await run(`${BOARD}?view=attention`, async () => {
+    const user = await assertPermission('listings.publish');
+    const ids = [
+      ...new Set(
+        form
+          .getAll('id')
+          .map(Number)
+          .filter((n) => Number.isInteger(n) && n > 0),
+      ),
+    ].slice(0, MAX_BULK_LISTINGS);
+    if (!ids.length) throw new Error('Tick the listings to check first.');
+    let ready = 0;
+    let problems = 0;
+    for (const id of ids) {
+      await resetFailed(db(), id);
+      const mapped = await mapListing(onboardingDeps(), id);
+      if (!mapped) continue;
+      await audit(db(), { userId: user.id, action: 'onboarding.retry', target: `listing:${id}` });
+      if (mapped.problems.some((p) => p.severity === 'error')) problems++;
+      else ready++;
+    }
+    return `Checked ${ready + problems} listing${ready + problems === 1 ? '' : 's'} again: ${ready} now Ready, ${problems} with problems left to fix.`;
+  });
+}

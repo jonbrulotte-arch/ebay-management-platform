@@ -544,6 +544,17 @@ category and each item specific of the listings' categories:
   Listings already sent to eBay are left out. **Group ticked listings** uses the same ticks, and
   works only for listings without variations.
 
+**When eBay rejects a listing.** The listing goes to **Needs attention** as "eBay rejected",
+with eBay's message. It stays there until something changes:
+
+- **Fixed on the platform or in Salsify:** if you fix it on the listing page, in the bulk editor,
+  or in Salsify (picked up on the next check), it is checked again automatically. It then moves
+  to Ready, or shows the problems left to fix, and the old eBay message is cleared.
+- **Nothing on the listing changed:** for example, the fix was a business policy on eBay. On the
+  listing page, **Resubmit to eBay** checks the listing and publishes it in one step, and
+  **Check again** only checks it. On the Needs attention tab, tick listings and choose **Check
+  ticked again**: the fixed ones move to Ready, where they can be published together.
+
 **Publishing several listings.** On the **Ready** tab, tick listings (or tick all with the header
 box) and choose **Publish ticked to eBay**, then confirm. This needs both `listings.publish` and
 `salsify.writeback`. The listings are published one at a time on the server after the page

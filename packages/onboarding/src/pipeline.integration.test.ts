@@ -270,6 +270,27 @@ describe.skipIf(!base)('onboarding pipeline (integration)', () => {
     expect((await listingOf('CRAYON'))!.state).toBe('ready');
   });
 
+  it('checks a rejected listing again once it is changed', async () => {
+    const id = (await listingOf('CRAYON'))!.id;
+    f.failWith(
+      new TradingApiError('x', 'AddFixedPriceItem', [
+        { code: '1', message: 'No', severity: 'Error' },
+      ]),
+    );
+    await publishListing(deps, id, 7);
+    expect((await listingOf('CRAYON'))!.state).toBe('failed');
+    await setOverrides(db, id, { title: 'Steelman Tire Crayons, fixed' });
+    await mapAll(deps);
+    let l = await listingOf('CRAYON');
+    expect(l!.state).toBe('ready');
+    expect(l!.lastError).toBeNull();
+    // Back as it was, ready to publish in the next test.
+    await setOverrides(db, id, {});
+    await mapAll(deps);
+    l = await listingOf('CRAYON');
+    expect(l!.state).toBe('ready');
+  });
+
   it('publishes, writes back to Salsify and verifies it', async () => {
     const id = (await listingOf('CRAYON'))!.id;
     const out = await publishListing(deps, id, 7);

@@ -18,7 +18,16 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { can, requireUser } from '@/lib/auth';
 import { db } from '@/lib/server';
-import { dryRun, hold, publish, retry, retryWriteBack, saveOverrides, ungroup } from '../actions';
+import {
+  dryRun,
+  hold,
+  publish,
+  resubmit,
+  retry,
+  retryWriteBack,
+  saveOverrides,
+  ungroup,
+} from '../actions';
 import { formatAxisValues, formatSpecifics } from '../parse';
 import { ItemSpecificsFields } from './item-specifics';
 import { errorsOf, money, StateBadge, warningsOf } from '../state';
@@ -137,11 +146,19 @@ export default async function ListingPage({
                 </SubmitButton>
               </form>
             ) : null}
-            {editable && l.state !== 'failed' ? (
+            {editable ? (
               <form action={dryRun}>
                 {hidden}
                 <SubmitButton variant="outline" pending="Asking eBay…" disabled={errors.length > 0}>
                   Dry run with eBay
+                </SubmitButton>
+              </form>
+            ) : null}
+            {l.state === 'failed' && canWriteBack ? (
+              <form action={resubmit}>
+                {hidden}
+                <SubmitButton pending="Checking and publishing…" disabled={errors.length > 0}>
+                  Resubmit to eBay
                 </SubmitButton>
               </form>
             ) : null}
