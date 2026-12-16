@@ -65,6 +65,9 @@ importers:
       '@emp/mail':
         specifier: workspace:*
         version: link:../../packages/mail
+      '@emp/onboarding':
+        specifier: workspace:*
+        version: link:../../packages/onboarding
       '@emp/payouts':
         specifier: workspace:*
         version: link:../../packages/payouts
@@ -153,6 +156,9 @@ importers:
       '@emp/mail':
         specifier: workspace:*
         version: link:../../packages/mail
+      '@emp/onboarding':
+        specifier: workspace:*
+        version: link:../../packages/onboarding
       '@emp/payouts':
         specifier: workspace:*
         version: link:../../packages/payouts
@@ -228,6 +234,27 @@ importers:
         version: 5.12.1
 
   packages/mail: {}
+
+  packages/onboarding:
+    dependencies:
+      '@emp/auth':
+        specifier: workspace:*
+        version: link:../auth
+      '@emp/core':
+        specifier: workspace:*
+        version: link:../core
+      '@emp/db':
+        specifier: workspace:*
+        version: link:../db
+      '@emp/ebay':
+        specifier: workspace:*
+        version: link:../ebay
+      '@emp/salsify':
+        specifier: workspace:*
+        version: link:../salsify
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@cloudflare/workers-types@5.20261214.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(postgres@4.3.0)
 
   packages/payouts:
     dependencies:

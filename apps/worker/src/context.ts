@@ -8,9 +8,11 @@ import {
   FinancesClient,
   FulfillmentClient,
   getUserAccessToken,
+  TaxonomyClient,
   TradingClient,
 } from '@emp/ebay';
 import { GraphMailer } from '@emp/mail';
+import type { OnboardingDeps } from '@emp/onboarding';
 import type { PayoutDeps } from '@emp/payouts';
 import { SalsifyClient } from '@emp/salsify';
 
@@ -24,6 +26,7 @@ export interface Context {
   payoutDeps: () => PayoutDeps;
   mailer: () => GraphMailer;
   backupConfig: () => BackupConfig;
+  onboardingDeps: () => OnboardingDeps;
 }
 
 /** Wire up clients lazily, so Salsify-only commands work before eBay is configured and vice versa. */
@@ -66,6 +69,21 @@ export function createContext(env: Env = loadEnv()): Context {
         clientSecret: requireEnv(env, 'MS_GRAPH_CLIENT_SECRET'),
         sender: requireEnv(env, 'MAIL_FROM'),
       }),
+    onboardingDeps: () => {
+      const rest = new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken });
+      const salsify = new SalsifyClient({
+        orgId: requireEnv(env, 'SALSIFY_ORG_ID'),
+        apiToken: requireEnv(env, 'SALSIFY_API_TOKEN'),
+      });
+      const taxonomy = new TaxonomyClient(rest);
+      return {
+        db,
+        salsify,
+        trading: new TradingClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
+        fetchAspects: (categoryId) => taxonomy.aspects(categoryId),
+        listId: env.SALSIFY_ONBOARDING_LIST_ID,
+      };
+    },
     backupConfig: () => ({
       databaseUrl: env.DATABASE_URL,
       dir: env.BACKUP_DIR,

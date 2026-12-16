@@ -9,7 +9,12 @@ import {
   FinancesClient,
   FulfillmentClient,
   getUserAccessToken,
+  PoliciesClient,
+  TaxonomyClient,
+  TradingClient,
 } from '@emp/ebay';
+import type { OnboardingDeps } from '@emp/onboarding';
+import { SalsifyClient } from '@emp/salsify';
 import { GraphMailer } from '@emp/mail';
 import type { PayoutDeps } from '@emp/payouts';
 
@@ -77,4 +82,36 @@ export function backupConfig(): BackupConfig {
     dir: env.BACKUP_DIR,
     encryptionKey: requireEnv(env, 'TOKEN_ENCRYPTION_KEY'),
   };
+}
+
+function userRest() {
+  const env = loadEnv();
+  return new EbayRestClient({
+    env: env.EBAY_ENV,
+    getAccessToken: () => getUserAccessToken(tokenStore(), ebayOAuth()),
+  });
+}
+
+/** Clients for onboarding actions on the board (dry run, publish, write-back). */
+export function onboardingDeps(): OnboardingDeps {
+  const env = loadEnv();
+  const taxonomy = new TaxonomyClient(userRest());
+  return {
+    db: db(),
+    salsify: new SalsifyClient({
+      orgId: requireEnv(env, 'SALSIFY_ORG_ID'),
+      apiToken: requireEnv(env, 'SALSIFY_API_TOKEN'),
+    }),
+    trading: new TradingClient({
+      env: env.EBAY_ENV,
+      getAccessToken: () => getUserAccessToken(tokenStore(), ebayOAuth()),
+    }),
+    fetchAspects: (categoryId) => taxonomy.aspects(categoryId),
+    listId: env.SALSIFY_ONBOARDING_LIST_ID,
+  };
+}
+
+/** The seller's eBay business policies, for the onboarding settings pickers. */
+export function policiesClient() {
+  return new PoliciesClient(userRest());
 }

@@ -77,6 +77,9 @@ describe.skipIf(!url)('worker jobs (integration)', () => {
     backupConfig: () => {
       throw new Error('Backups are tested in packages/backup');
     },
+    onboardingDeps: () => {
+      throw new Error('Onboarding is tested in packages/onboarding');
+    },
     salsify: () =>
       new SalsifyClient({
         orgId: 'o',

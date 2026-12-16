@@ -6,6 +6,7 @@ import { syncEbayListings } from './jobs/syncEbayListings';
 import { pullDeletionNotices } from './jobs/pullDeletionNotices';
 import { runReconciliation } from './jobs/reconcile';
 import { nightlyBackupJob, verifyBackupJob } from './jobs/backup';
+import { onboardingJob } from './jobs/onboarding';
 import { archivePayoutReportsJob } from './jobs/payoutArchive';
 import { sendPayoutReportJob } from './jobs/payoutReport';
 import { syncSalsifyProducts } from './jobs/syncSalsify';
@@ -22,6 +23,7 @@ export const JOBS = {
   deletionNotices: { name: 'ebay-deletion-notices', cron: '7 * * * *' }, // hourly, from the relay
   payoutReport: { name: 'payout-report', cron: '0 9 * * 2' }, // Tuesdays 9:00
   payoutArchive: { name: 'payout-archive', cron: '20 8 * * *' }, // daily, payout log
+  onboarding: { name: 'onboarding', cron: '*/15 * * * *' }, // Salsify list → eBay
 } as const;
 
 const ctx = createContext();
@@ -40,6 +42,7 @@ const handlers: Record<string, () => Promise<unknown>> = {
   [JOBS.deletionNotices.name]: () => pullDeletionNotices(ctx),
   [JOBS.payoutReport.name]: () => sendPayoutReportJob(ctx),
   [JOBS.payoutArchive.name]: () => archivePayoutReportsJob(ctx),
+  [JOBS.onboarding.name]: () => onboardingJob(ctx),
 };
 
 for (const job of Object.values(JOBS)) {

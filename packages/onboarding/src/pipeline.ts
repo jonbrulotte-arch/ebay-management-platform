@@ -1,0 +1,784 @@
+import { randomBytes } from 'node:crypto';
+import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { audit } from '@emp/auth';
+import {
+  appSetting,
+  ebayCategoryAspects,
+  ebayListing,
+  onboardingListing,
+  onboardingProduct,
+  salsifyProduct,
+  type Db,
+} from '@emp/db';
+import {
+  EbayApiError,
+  TradingApiError,
+  type CategoryAspect,
+  type ListingDraft,
+  type PublishResult,
+} from '@emp/ebay';
+import { F, type RawProduct } from '@emp/salsify';
+import { OF } from './fields';
+import {
+  hasErrors,
+  mapSingle,
+  mapVariation,
+  skipReason,
+  text,
+  withInheritance,
+  type ListingOverrides,
+  type MappedListing,
+  type Problem,
+  type Raw,
+} from './map';
+import { normalizeOnboardingSettings, type OnboardingSettings } from './settings';
+
+/** Everything the pipeline talks to. Narrow interfaces so tests can pass fakes. */
+export interface OnboardingDeps {
+  db: Db;
+  salsify: {
+    iterateProducts(opts: { filter?: string; perPage?: number }): AsyncIterable<RawProduct[]>;
+    getProduct(id: string): Promise<RawProduct>;
+    updateProduct(id: string, properties: Record<string, unknown>): Promise<unknown>;
+  };
+  trading: {
+    verifyAddFixedPriceItem(d: ListingDraft): Promise<PublishResult>;
+    addFixedPriceItem(d: ListingDraft): Promise<PublishResult & { itemId: string }>;
+  };
+  /** eBay Taxonomy lookup for a category's item specifics. */
+  fetchAspects: (categoryId: string) => Promise<CategoryAspect[]>;
+  /** Salsify onboarding smart list ID (SALSIFY_ONBOARDING_LIST_ID). */
+  listId: string | undefined;
+  now?: () => Date;
+}
+
+export type ListingState =
+  'error' | 'ready' | 'held' | 'publishing' | 'failed' | 'published' | 'live';
+
+/** States in which nothing has been sent to eBay yet, so the listing may still change. */
+export const EDITABLE_STATES: ListingState[] = ['error', 'ready', 'held', 'failed'];
+const ON_EBAY_STATES: ListingState[] = ['publishing', 'published', 'live'];
+
+const SETTINGS_KEY = 'onboarding';
+const ASPECT_CACHE_DAYS = 7;
+
+// ---------------------------------------------------------------------------------------------
+// Settings
+
+export async function getOnboardingSettings(db: Db): Promise<OnboardingSettings> {
+  const [row] = await db.select().from(appSetting).where(eq(appSetting.key, SETTINGS_KEY));
+  return normalizeOnboardingSettings(row?.value);
+}
+
+export async function saveOnboardingSettings(
+  db: Db,
+  changes: Partial<OnboardingSettings>,
+): Promise<OnboardingSettings> {
+  const settings = normalizeOnboardingSettings({
+    ...(await getOnboardingSettings(db)),
+    ...changes,
+  });
+  await db
+    .insert(appSetting)
+    .values({ key: SETTINGS_KEY, value: settings })
+    .onConflictDoUpdate({
+      target: appSetting.key,
+      set: { value: settings, updatedAt: new Date() },
+    });
+  return settings;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Salsify data
+
+async function storeRaw(db: Db, raws: RawProduct[], now: Date) {
+  if (!raws.length) return;
+  await db
+    .insert(salsifyProduct)
+    .values(
+      raws.map((raw) => ({
+        salsifyId: String(raw[F.id]),
+        version: typeof raw[F.version] === 'number' ? (raw[F.version] as number) : null,
+        salsifyUpdatedAt: raw[F.updatedAt] ? new Date(String(raw[F.updatedAt])) : null,
+        raw,
+        fetchedAt: now,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: salsifyProduct.salsifyId,
+      set: {
+        version: sql`excluded.version`,
+        salsifyUpdatedAt: sql`excluded.salsify_updated_at`,
+        raw: sql`excluded.raw`,
+        fetchedAt: sql`excluded.fetched_at`,
+      },
+    });
+}
+
+/** Cached Salsify products by ID, with their ancestors, ready for withInheritance. */
+async function loadRaw(db: Db, ids: string[]): Promise<Map<string, Raw>> {
+  const out = new Map<string, Raw>();
+  let want = [...new Set(ids)];
+  for (let depth = 0; want.length && depth < 6; depth++) {
+    const rows = await db
+      .select({ id: salsifyProduct.salsifyId, raw: salsifyProduct.raw })
+      .from(salsifyProduct)
+      .where(inArray(salsifyProduct.salsifyId, want));
+    for (const r of rows) out.set(r.id, r.raw as Raw);
+    want = rows
+      .map((r) => (r.raw as Raw)[OF.parentId])
+      .filter((p): p is string => typeof p === 'string' && !out.has(p));
+  }
+  return out;
+}
+
+const parentOf = (raw: Raw) =>
+  typeof raw[OF.parentId] === 'string' && raw[OF.parentId] ? (raw[OF.parentId] as string) : null;
+
+// ---------------------------------------------------------------------------------------------
+// Pickup
+
+export interface PickupResult {
+  onList: number;
+  newListings: number;
+  skipped: number;
+  removed: number;
+}
+
+/**
+ * Read the onboarding smart list, record its products, and give every new listable product its own
+ * single listing (the default). Products that become unlistable, or leave the list, are taken out
+ * of listings that have not been published.
+ */
+export async function pickupFromList(deps: OnboardingDeps): Promise<PickupResult> {
+  const { db } = deps;
+  const now = deps.now?.() ?? new Date();
+  if (!deps.listId) throw new Error('SALSIFY_ONBOARDING_LIST_ID is not set');
+
+  const listed: RawProduct[] = [];
+  for await (const page of deps.salsify.iterateProducts({
+    filter: `=list:'${deps.listId.replace(/'/g, '')}'`,
+    perPage: 100,
+  })) {
+    listed.push(...page);
+    await storeRaw(db, page, now);
+  }
+
+  // Parents hold inherited values (brand, description…); fetch any we do not have cached.
+  const known = await loadRaw(
+    db,
+    listed.map((r) => String(r[F.id])),
+  );
+  const missingParents = [
+    ...new Set(listed.map((r) => parentOf(r)).filter((p): p is string => !!p && !known.has(p))),
+  ];
+  for (const id of missingParents) {
+    try {
+      await storeRaw(db, [await deps.salsify.getProduct(id)], now);
+    } catch {
+      // A missing parent only means fewer inherited values; mapping reports what is then absent.
+    }
+  }
+  const raws = await loadRaw(
+    db,
+    listed.map((r) => String(r[F.id])),
+  );
+
+  let skipped = 0;
+  const ids: string[] = [];
+  for (const own of listed) {
+    const id = String(own[F.id]);
+    ids.push(id);
+    const merged = withInheritance(own, (pid) => raws.get(pid));
+    const reason = skipReason(merged);
+    if (reason) skipped++;
+    const parentId = parentOf(own);
+    const values = {
+      partNumber: text(merged, F.partNumber),
+      parentId,
+      familyKey: parentId ?? id,
+      onList: true,
+      skipReason: reason,
+      lastSeenAt: now,
+    };
+    await db
+      .insert(onboardingProduct)
+      .values({ salsifyId: id, firstSeenAt: now, ...values })
+      .onConflictDoUpdate({ target: onboardingProduct.salsifyId, set: values });
+  }
+  await db
+    .update(onboardingProduct)
+    .set({ onList: false })
+    .where(
+      ids.length
+        ? and(eq(onboardingProduct.onList, true), notInArray(onboardingProduct.salsifyId, ids))
+        : eq(onboardingProduct.onList, true),
+    );
+
+  // Take unlistable / delisted products out of listings that are still editable.
+  const editable = db
+    .select({ id: onboardingListing.id })
+    .from(onboardingListing)
+    .where(inArray(onboardingListing.state, EDITABLE_STATES));
+  await db
+    .update(onboardingProduct)
+    .set({ listingId: null })
+    .where(
+      and(
+        inArray(onboardingProduct.listingId, editable),
+        or(eq(onboardingProduct.onList, false), sql`${onboardingProduct.skipReason} is not null`),
+      ),
+    );
+  const removed = await deleteEmptyListings(db);
+
+  // New listable products each get a single listing.
+  const orphans = await db
+    .select({ id: onboardingProduct.salsifyId, partNumber: onboardingProduct.partNumber })
+    .from(onboardingProduct)
+    .where(
+      and(
+        isNull(onboardingProduct.listingId),
+        eq(onboardingProduct.onList, true),
+        isNull(onboardingProduct.skipReason),
+      ),
+    );
+  for (const p of orphans) {
+    const [l] = await db
+      .insert(onboardingListing)
+      .values({ kind: 'single', uuid: newUuid(), title: p.partNumber ?? p.id })
+      .returning({ id: onboardingListing.id });
+    await db
+      .update(onboardingProduct)
+      .set({ listingId: l!.id })
+      .where(eq(onboardingProduct.salsifyId, p.id));
+  }
+  return { onList: listed.length, newListings: orphans.length, skipped, removed };
+}
+
+function newUuid() {
+  return randomBytes(16).toString('hex');
+}
+
+async function deleteEmptyListings(db: Db): Promise<number> {
+  const gone = await db
+    .delete(onboardingListing)
+    .where(
+      and(
+        inArray(onboardingListing.state, EDITABLE_STATES),
+        sql`not exists (select 1 from ${onboardingProduct} where ${onboardingProduct.listingId} = ${onboardingListing.id})`,
+      ),
+    )
+    .returning({ id: onboardingListing.id });
+  return gone.length;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Mapping
+
+async function aspectsFor(
+  deps: OnboardingDeps,
+  categoryId: string,
+): Promise<{ aspects: CategoryAspect[] | null; problem: Problem | null }> {
+  const now = deps.now?.() ?? new Date();
+  const [cached] = await deps.db
+    .select()
+    .from(ebayCategoryAspects)
+    .where(eq(ebayCategoryAspects.categoryId, categoryId));
+  if (cached && now.getTime() - cached.fetchedAt.getTime() < ASPECT_CACHE_DAYS * 86_400_000)
+    return { aspects: cached.aspects as CategoryAspect[], problem: null };
+  try {
+    const aspects = await deps.fetchAspects(categoryId);
+    await deps.db
+      .insert(ebayCategoryAspects)
+      .values({ categoryId, aspects, fetchedAt: now })
+      .onConflictDoUpdate({
+        target: ebayCategoryAspects.categoryId,
+        set: { aspects, fetchedAt: now },
+      });
+    return { aspects, problem: null };
+  } catch (e) {
+    if (e instanceof EbayApiError && e.status >= 400 && e.status < 500)
+      return {
+        aspects: null,
+        problem: {
+          field: 'categoryId',
+          message: `eBay does not accept category ${categoryId} (it may not exist or not be a leaf category)`,
+          severity: 'error',
+        },
+      };
+    // eBay unreachable: use a stale copy if there is one, otherwise skip the aspect check.
+    return {
+      aspects: cached ? (cached.aspects as CategoryAspect[]) : null,
+      problem: cached
+        ? null
+        : {
+            field: 'itemSpecifics',
+            message:
+              'Could not load eBay item specifics for this category; checked again on the next run',
+            severity: 'warning',
+          },
+    };
+  }
+}
+
+/** SKUs that already have an active eBay listing (from the nightly listing sync). */
+async function skusOnEbay(db: Db, skus: string[]): Promise<Map<string, string>> {
+  if (!skus.length) return new Map();
+  const rows = await db
+    .select({
+      itemId: ebayListing.itemId,
+      sku: ebayListing.sku,
+      variationSkus: ebayListing.variationSkus,
+    })
+    .from(ebayListing)
+    .where(
+      and(
+        eq(ebayListing.active, true),
+        or(
+          inArray(ebayListing.sku, skus),
+          sql`${ebayListing.variationSkus} && ARRAY[${sql.join(
+            skus.map((x) => sql`${x}`),
+            sql`, `,
+          )}]::text[]`,
+        ),
+      ),
+    );
+  const out = new Map<string, string>();
+  for (const r of rows)
+    for (const s of [r.sku, ...r.variationSkus]) if (s && skus.includes(s)) out.set(s, r.itemId);
+  return out;
+}
+
+export interface ListingMembers {
+  salsifyId: string;
+  partNumber: string | null;
+  parentId: string | null;
+}
+
+async function members(db: Db, listingId: number): Promise<ListingMembers[]> {
+  return db
+    .select({
+      salsifyId: onboardingProduct.salsifyId,
+      partNumber: onboardingProduct.partNumber,
+      parentId: onboardingProduct.parentId,
+    })
+    .from(onboardingProduct)
+    .where(eq(onboardingProduct.listingId, listingId))
+    .orderBy(asc(onboardingProduct.partNumber), asc(onboardingProduct.salsifyId));
+}
+
+/** Map a listing's products to an eBay draft and record the problems, without calling eBay to list. */
+export async function mapListing(
+  deps: OnboardingDeps,
+  id: number,
+  settings?: OnboardingSettings,
+): Promise<MappedListing | null> {
+  const { db } = deps;
+  const [row] = await db.select().from(onboardingListing).where(eq(onboardingListing.id, id));
+  if (!row || !EDITABLE_STATES.includes(row.state as ListingState)) return null;
+  const m = await members(db, id);
+  if (!m.length) {
+    await db.delete(onboardingListing).where(eq(onboardingListing.id, id));
+    return null;
+  }
+  const s = settings ?? (await getOnboardingSettings(db));
+  const raws = await loadRaw(
+    db,
+    m.map((x) => x.salsifyId),
+  );
+  const merged = m
+    .map((x) => raws.get(x.salsifyId))
+    .filter((r): r is Raw => !!r)
+    .map((r) => withInheritance(r, (pid) => raws.get(pid)));
+  const overrides = (row.overrides ?? {}) as ListingOverrides;
+
+  const parents = new Set(m.map((x) => x.parentId));
+  const parent = parents.size === 1 && m[0]!.parentId ? raws.get(m[0]!.parentId) : undefined;
+  const familyName = parent ? text(parent, F.itemName) : null;
+  const run = (aspects: CategoryAspect[] | null) =>
+    row.kind === 'variation'
+      ? mapVariation(merged, { settings: s, aspects, familyName }, overrides)
+      : mapSingle(merged[0]!, { settings: s, aspects }, overrides);
+
+  // Map once to learn the category, then again with that category's eBay item specifics.
+  let mapped = run(null);
+  let extra: Problem | null = null;
+  if (mapped.draft.categoryId) {
+    const a = await aspectsFor(deps, mapped.draft.categoryId);
+    extra = a.problem;
+    if (a.aspects) mapped = run(a.aspects);
+  }
+  if (extra) mapped.problems.push(extra);
+  if (merged.length < m.length)
+    mapped.problems.push({
+      field: 'salsify',
+      message: 'Some products are not in the Salsify cache yet; they are picked up on the next run',
+      severity: 'error',
+    });
+
+  const skus = m.map((x) => x.partNumber).filter((s): s is string => !!s);
+  for (const [sku, itemId] of await skusOnEbay(db, skus))
+    mapped.problems.push({
+      field: 'sku',
+      message: `${sku} is already on eBay (item ${itemId})`,
+      severity: 'error',
+    });
+
+  const draftChanged = JSON.stringify(row.draft) !== JSON.stringify(mapped.draft);
+  const state: ListingState =
+    row.state === 'held' || row.state === 'failed'
+      ? (row.state as ListingState)
+      : hasErrors(mapped.problems)
+        ? 'error'
+        : 'ready';
+  await db
+    .update(onboardingListing)
+    .set({
+      title: mapped.draft.title || m[0]!.partNumber || '',
+      draft: mapped.draft,
+      problems: mapped.problems,
+      categorySource: mapped.categorySource,
+      state,
+      mappedAt: deps.now?.() ?? new Date(),
+      updatedAt: deps.now?.() ?? new Date(),
+      ...(draftChanged ? { verifiedAt: null, verifyResult: null } : {}),
+    })
+    .where(eq(onboardingListing.id, id));
+  return mapped;
+}
+
+/** Re-map every listing that has not been sent to eBay. */
+export async function mapAll(deps: OnboardingDeps): Promise<number> {
+  const settings = await getOnboardingSettings(deps.db);
+  const rows = await deps.db
+    .select({ id: onboardingListing.id })
+    .from(onboardingListing)
+    .where(inArray(onboardingListing.state, EDITABLE_STATES));
+  for (const r of rows) await mapListing(deps, r.id, settings);
+  return rows.length;
+}
+
+// ---------------------------------------------------------------------------------------------
+// eBay
+
+export interface VerifyResult {
+  ok: boolean;
+  fees: Record<string, number>;
+  warnings: string[];
+  errors: string[];
+}
+
+const ebayErrors = (e: unknown): string[] =>
+  e instanceof TradingApiError && e.errors.length
+    ? e.errors.filter((x) => x.severity !== 'Warning').map((x) => `[${x.code}] ${x.message}`)
+    : [e instanceof Error ? e.message : String(e)];
+
+/** Dry run: ask eBay to check the listing (VerifyAddFixedPriceItem) without creating it. */
+export async function verifyListing(
+  deps: OnboardingDeps,
+  id: number,
+  userId: number | null,
+): Promise<VerifyResult> {
+  const mapped = await mapListing(deps, id);
+  if (!mapped) throw new Error('This listing can no longer be changed');
+  if (hasErrors(mapped.problems))
+    return { ok: false, fees: {}, warnings: [], errors: ['Fix the problems listed first'] };
+  const [row] = await deps.db.select().from(onboardingListing).where(eq(onboardingListing.id, id));
+  let result: VerifyResult;
+  try {
+    const r = await deps.trading.verifyAddFixedPriceItem({ ...mapped.draft, uuid: row!.uuid });
+    result = { ok: true, fees: r.fees, warnings: r.warnings, errors: [] };
+  } catch (e) {
+    result = { ok: false, fees: {}, warnings: [], errors: ebayErrors(e) };
+  }
+  const now = deps.now?.() ?? new Date();
+  await deps.db
+    .update(onboardingListing)
+    .set({ verifiedAt: now, verifyResult: result, updatedAt: now })
+    .where(eq(onboardingListing.id, id));
+  await audit(deps.db, {
+    userId,
+    action: 'onboarding.verify',
+    target: `listing:${id}`,
+    details: { ok: result.ok, errors: result.errors },
+  });
+  return result;
+}
+
+/** Item ID from error 488 ("Duplicate UUID"): the listing was already created by an earlier try. */
+function duplicateUuidItemId(e: unknown): string | null {
+  if (!(e instanceof TradingApiError)) return null;
+  const dup = e.errors.find((x) => x.code === '488');
+  return dup?.message.match(/\b(\d{9,15})\b/)?.[1] ?? null;
+}
+
+export interface PublishOutcome {
+  ok: boolean;
+  itemId?: string;
+  error?: string;
+  writtenBack?: boolean;
+}
+
+/**
+ * Create the listing on eBay, then write the eBay ID back to Salsify. Quantity is sent only here,
+ * at creation; nothing in the platform changes quantity on eBay afterwards.
+ */
+export async function publishListing(
+  deps: OnboardingDeps,
+  id: number,
+  userId: number | null,
+): Promise<PublishOutcome> {
+  const { db } = deps;
+  await mapListing(deps, id);
+  const now = () => deps.now?.() ?? new Date();
+  const [claimed] = await db
+    .update(onboardingListing)
+    .set({ state: 'publishing', updatedAt: now() })
+    .where(and(eq(onboardingListing.id, id), eq(onboardingListing.state, 'ready')))
+    .returning();
+  if (!claimed) return { ok: false, error: 'The listing is not ready to publish' };
+  const draft = { ...(claimed.draft as ListingDraft), uuid: claimed.uuid };
+
+  let itemId: string;
+  let fees: Record<string, number> = {};
+  let warnings: string[] = [];
+  try {
+    const r = await deps.trading.addFixedPriceItem(draft);
+    itemId = r.itemId;
+    fees = r.fees;
+    warnings = r.warnings;
+  } catch (e) {
+    const existing = duplicateUuidItemId(e);
+    if (!existing) {
+      const errors = ebayErrors(e);
+      await db
+        .update(onboardingListing)
+        .set({ state: 'failed', lastError: errors.join('\n'), updatedAt: now() })
+        .where(eq(onboardingListing.id, id));
+      await audit(db, {
+        userId,
+        action: 'onboarding.publish_failed',
+        target: `listing:${id}`,
+        details: { errors },
+      });
+      return { ok: false, error: errors.join('; ') };
+    }
+    itemId = existing;
+  }
+
+  await db
+    .update(onboardingListing)
+    .set({
+      state: 'published',
+      ebayItemId: itemId,
+      publishedAt: now(),
+      publishedByUserId: userId,
+      lastError: null,
+      updatedAt: now(),
+    })
+    .where(eq(onboardingListing.id, id));
+  await audit(db, {
+    userId,
+    action: 'onboarding.publish',
+    target: `listing:${id}`,
+    details: { itemId, title: draft.title, fees, warnings, auto: userId === null },
+  });
+  const writtenBack = await writeBack(deps, id);
+  return { ok: true, itemId, writtenBack };
+}
+
+/** eBay properties written to Salsify for a published listing. */
+export function writeBackProperties(itemId: string, title: string, launched: Date) {
+  return {
+    [F.ebayId]: itemId,
+    [F.ebayItemTitle]: title,
+    [F.ebayStatus]: 'Active',
+    'eBay URL': `https://www.ebay.com/itm/${itemId}`,
+    'eBay Launch Date': launched.toISOString().slice(0, 10),
+  };
+}
+
+/** Write the eBay ID to Salsify and read it back. Returns true once every product checks out. */
+export async function writeBack(deps: OnboardingDeps, id: number): Promise<boolean> {
+  const { db } = deps;
+  const [row] = await db.select().from(onboardingListing).where(eq(onboardingListing.id, id));
+  if (!row?.ebayItemId || row.state !== 'published') return row?.state === 'live';
+  const m = await members(db, id);
+  const props = writeBackProperties(row.ebayItemId, row.title, row.publishedAt ?? new Date());
+  const failures: string[] = [];
+  const now = deps.now?.() ?? new Date();
+  for (const p of m) {
+    try {
+      await deps.salsify.updateProduct(p.salsifyId, props);
+      const fresh = await deps.salsify.getProduct(p.salsifyId);
+      await storeRaw(db, [fresh], now);
+      if (text(fresh, F.ebayId) !== row.ebayItemId)
+        failures.push(`${p.partNumber ?? p.salsifyId}: eBay ID did not save`);
+    } catch (e) {
+      failures.push(
+        `${p.partNumber ?? p.salsifyId}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
+  const ok = failures.length === 0;
+  await db
+    .update(onboardingListing)
+    .set(
+      ok
+        ? { state: 'live', writtenBackAt: now, lastError: null, updatedAt: now }
+        : { lastError: `Salsify write-back: ${failures.join('; ')}`, updatedAt: now },
+    )
+    .where(eq(onboardingListing.id, id));
+  await audit(db, {
+    userId: null,
+    action: ok ? 'onboarding.writeback' : 'onboarding.writeback_failed',
+    target: `listing:${id}`,
+    details: { itemId: row.ebayItemId, products: m.map((x) => x.salsifyId), failures },
+  });
+  return ok;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Board actions
+
+async function editableListing(db: Db, id: number) {
+  const [row] = await db.select().from(onboardingListing).where(eq(onboardingListing.id, id));
+  if (!row) throw new Error('Listing not found');
+  if (!EDITABLE_STATES.includes(row.state as ListingState))
+    throw new Error('This listing has been sent to eBay and can no longer be changed here');
+  return row;
+}
+
+export async function setOverrides(db: Db, id: number, overrides: ListingOverrides) {
+  await editableListing(db, id);
+  await db
+    .update(onboardingListing)
+    .set({ overrides, updatedAt: new Date() })
+    .where(eq(onboardingListing.id, id));
+}
+
+/** Held listings are never auto-published. Releasing one sends it back through validation. */
+export async function setHeld(db: Db, id: number, held: boolean) {
+  const row = await editableListing(db, id);
+  if (held === (row.state === 'held')) return;
+  await db
+    .update(onboardingListing)
+    .set({ state: held ? 'held' : 'error', updatedAt: new Date() })
+    .where(eq(onboardingListing.id, id));
+}
+
+/** After eBay rejected a listing: clear the failure so the next mapping can mark it ready again. */
+export async function resetFailed(db: Db, id: number) {
+  await db
+    .update(onboardingListing)
+    .set({ state: 'error', lastError: null, updatedAt: new Date() })
+    .where(and(eq(onboardingListing.id, id), eq(onboardingListing.state, 'failed')));
+}
+
+/**
+ * Put products into one new variation listing. The products may come from different Salsify
+ * parents. Their current listings must not have been sent to eBay.
+ */
+export async function groupProducts(db: Db, salsifyIds: string[]): Promise<number> {
+  const ids = [...new Set(salsifyIds)];
+  if (ids.length < 2) throw new Error('Choose at least two products to group');
+  const products = await db
+    .select()
+    .from(onboardingProduct)
+    .where(inArray(onboardingProduct.salsifyId, ids));
+  if (products.length !== ids.length)
+    throw new Error('Some of those products are not on the board');
+  for (const p of products) {
+    if (!p.onList || p.skipReason)
+      throw new Error(
+        `${p.partNumber ?? p.salsifyId} cannot be listed (${p.skipReason ?? 'not on the list'})`,
+      );
+  }
+  const current = [
+    ...new Set(products.map((p) => p.listingId).filter((x): x is number => x !== null)),
+  ];
+  if (current.length) {
+    const locked = await db
+      .select({ id: onboardingListing.id })
+      .from(onboardingListing)
+      .where(
+        and(
+          inArray(onboardingListing.id, current),
+          inArray(onboardingListing.state, ON_EBAY_STATES),
+        ),
+      );
+    if (locked.length) throw new Error('Some of those products are already on eBay');
+  }
+  const [l] = await db
+    .insert(onboardingListing)
+    .values({ kind: 'variation', uuid: newUuid() })
+    .returning({ id: onboardingListing.id });
+  await db
+    .update(onboardingProduct)
+    .set({ listingId: l!.id })
+    .where(inArray(onboardingProduct.salsifyId, ids));
+  await deleteEmptyListings(db);
+  return l!.id;
+}
+
+/** Split a variation listing back into one single listing per product. */
+export async function ungroupListing(db: Db, id: number): Promise<number[]> {
+  const row = await editableListing(db, id);
+  if (row.kind !== 'variation') throw new Error('Only variation listings can be split');
+  const m = await members(db, id);
+  const created: number[] = [];
+  for (const p of m) {
+    const [l] = await db
+      .insert(onboardingListing)
+      .values({ kind: 'single', uuid: newUuid(), title: p.partNumber ?? p.salsifyId })
+      .returning({ id: onboardingListing.id });
+    await db
+      .update(onboardingProduct)
+      .set({ listingId: l!.id })
+      .where(eq(onboardingProduct.salsifyId, p.salsifyId));
+    created.push(l!.id);
+  }
+  await db.delete(onboardingListing).where(eq(onboardingListing.id, id));
+  return created;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Worker run
+
+export interface OnboardingRunResult extends PickupResult {
+  mapped: number;
+  writtenBack: number;
+  autoPublished: number;
+  autoFailed: number;
+}
+
+/** The 15-minute job: pick up, map, retry write-backs, then auto-publish if it is turned on. */
+export async function runOnboarding(deps: OnboardingDeps): Promise<OnboardingRunResult> {
+  const pickup = await pickupFromList(deps);
+  const mapped = await mapAll(deps);
+
+  let writtenBack = 0;
+  const pending = await deps.db
+    .select({ id: onboardingListing.id })
+    .from(onboardingListing)
+    .where(eq(onboardingListing.state, 'published'));
+  for (const p of pending) if (await writeBack(deps, p.id)) writtenBack++;
+
+  let autoPublished = 0;
+  let autoFailed = 0;
+  const settings = await getOnboardingSettings(deps.db);
+  if (settings.autoPublish) {
+    const ready = await deps.db
+      .select({ id: onboardingListing.id })
+      .from(onboardingListing)
+      .where(eq(onboardingListing.state, 'ready'))
+      .orderBy(asc(onboardingListing.createdAt))
+      .limit(settings.autoPublishPerRun);
+    for (const r of ready) {
+      const out = await publishListing(deps, r.id, null);
+      if (out.ok) autoPublished++;
+      else autoFailed++;
+    }
+  }
+  return { ...pickup, mapped, writtenBack, autoPublished, autoFailed };
+}

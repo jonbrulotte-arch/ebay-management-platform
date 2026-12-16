@@ -9,6 +9,7 @@ const config: NextConfig = {
     '@emp/db',
     '@emp/ebay',
     '@emp/mail',
+    '@emp/onboarding',
     '@emp/payouts',
     '@emp/salsify',
   ],

@@ -1,0 +1,319 @@
+import { describe, expect, it } from 'vitest';
+import type { CategoryAspect } from '@emp/ebay';
+import {
+  categoryFor,
+  composeTitle,
+  detectAxes,
+  mapSingle,
+  mapVariation,
+  skipReason,
+  withInheritance,
+  type Raw,
+} from './map';
+import {
+  DEFAULT_ONBOARDING_SETTINGS,
+  normalizeOnboardingSettings,
+  type OnboardingSettings,
+} from './settings';
+import { renderTemplate, templateFields, TemplateError } from './template';
+
+const settings: OnboardingSettings = {
+  ...DEFAULT_ONBOARDING_SETTINGS,
+  postalCode: '53186',
+  returnPolicyId: 'R1',
+  paymentPolicyId: 'P1',
+  defaultShippingPolicyId: 'S-default',
+  shippingPolicyByShipMethod: { 'UPS Ground': 'S-ups' },
+  categoryByJspCategory: { 'Automotive Tools|Tire Shop': '179466' },
+};
+
+const crayons: Raw = {
+  'salsify:id': '00063-CASE-10',
+  'Part Number': '00063-CASE-10',
+  Brand: 'STEELMAN',
+  UPC: '099198000630',
+  'Item Name': { 'en-US': 'White Tire Marking Crayons, Box of 12 (10-Pack)' },
+  'Product Description': { 'en-US': 'Long-lasting <b>markers</b> & more.' },
+  'Feature Bullets': { 'en-US': ['MULTI-USE - Ideal', 'NO LEAD'] },
+  Color: { 'en-US': 'White' },
+  Material: { 'en-US': 'Wax' },
+  'Country of Origin': 'China',
+  'Inventory Status': 'Case Pack Program',
+  'JSP Category': 'Automotive Tools|Tire Shop|Tire Repair',
+  'eBay Price': '49.99',
+  'eBay: Price Ready': 'Yes',
+  'Available Inventory': '21',
+  'Ship Method': 'UPS Ground',
+  'Marketplace Image URLs': [
+    'https://images.salsify.com/a.jpg',
+    'https://images.salsify.com/b.jpg',
+  ],
+  'Needs Prop 65 Warning?': true,
+  'Prop 65 Text': 'WARNING: Cancer',
+};
+
+describe('mapSingle', () => {
+  it('maps a ready product with no errors', () => {
+    const { draft, problems, categorySource, shipMethod } = mapSingle(crayons, { settings });
+    expect(problems.filter((p) => p.severity === 'error')).toEqual([]);
+    expect(draft.title).toBe(
+      'Steelman White Tire Marking Crayons, Box of 12 (10-Pack) 00063-CASE-10',
+    );
+    expect(draft).toMatchObject({
+      sku: '00063-CASE-10',
+      categoryId: '179466',
+      price: 49.99,
+      quantity: 21,
+      upc: '099198000630',
+      sellerProfiles: { shippingProfileId: 'S-ups', returnProfileId: 'R1', paymentProfileId: 'P1' },
+      pictureUrls: ['https://images.salsify.com/a.jpg', 'https://images.salsify.com/b.jpg'],
+    });
+    expect(draft.itemSpecifics).toMatchObject({
+      Brand: ['Steelman'],
+      MPN: ['00063-CASE-10'],
+      Color: ['White'],
+      'Country/Region of Manufacture': ['China'],
+    });
+    expect(categorySource).toBe('jsp-category');
+    expect(shipMethod).toBe('UPS Ground');
+    expect(draft.descriptionHtml).toContain('<li>MULTI-USE - Ideal</li>');
+    expect(draft.descriptionHtml).toContain('Long-lasting &lt;b&gt;markers&lt;/b&gt; &amp; more.');
+    expect(draft.descriptionHtml).toContain('WARNING: Cancer');
+  });
+
+  it('prefers the eBay Item Title and Salsify category when present', () => {
+    const { draft } = mapSingle(
+      { ...crayons, 'eBay Item Title': 'Custom title', 'eBay Category Number': '12345' },
+      { settings },
+    );
+    expect(draft.title).toBe('Custom title');
+    expect(draft.categoryId).toBe('12345');
+  });
+
+  it('names each blocking problem', () => {
+    const { problems } = mapSingle(
+      {
+        ...crayons,
+        'eBay: Price Ready': 'No',
+        'Available Inventory': '0',
+        'JSP Category': 'Hand Tools',
+        'Ship Method': 'Freight',
+        'Marketplace Image URLs': [],
+      },
+      { settings: { ...settings, defaultShippingPolicyId: '' } },
+    );
+    const errors = problems.filter((p) => p.severity === 'error').map((p) => p.field);
+    expect(errors.sort()).toEqual([
+      'categoryId',
+      'pictures',
+      'price',
+      'quantity',
+      'shippingPolicy',
+    ]);
+    expect(problems.find((p) => p.field === 'shippingPolicy')!.message).toContain('"Freight"');
+  });
+
+  it('checks required eBay aspects and fills them from Salsify properties of the same name', () => {
+    const aspects: CategoryAspect[] = [
+      {
+        name: 'Type',
+        required: true,
+        recommended: false,
+        selectionOnly: false,
+        multiValued: false,
+        variationAllowed: false,
+        values: [],
+      },
+      {
+        name: 'Number of Pieces',
+        required: true,
+        recommended: false,
+        selectionOnly: false,
+        multiValued: false,
+        variationAllowed: false,
+        values: [],
+      },
+    ];
+    const { draft, problems } = mapSingle(
+      { ...crayons, 'Number of Pieces': '12' },
+      { settings, aspects },
+    );
+    expect(draft.itemSpecifics['Number of Pieces']).toEqual(['12']);
+    expect(problems).toContainEqual({
+      field: 'itemSpecifics.Type',
+      message: 'eBay requires the item specific "Type" for this category',
+      severity: 'error',
+    });
+    const fixed = mapSingle(
+      crayons,
+      { settings, aspects },
+      { itemSpecifics: { Type: ['Crayon'], 'Number of Pieces': ['12'] } },
+    );
+    expect(fixed.problems.filter((p) => p.severity === 'error')).toEqual([]);
+  });
+
+  it('reports a broken description template instead of throwing', () => {
+    const { problems } = mapSingle(crayons, {
+      settings: { ...settings, descriptionTemplate: '{{#if Color}}x' },
+    });
+    expect(problems.find((p) => p.field === 'description')!.message).toContain('not closed');
+  });
+});
+
+describe('titles', () => {
+  it('shortens the name at a word break and keeps the part number', () => {
+    const t = composeTitle(
+      'Steelman',
+      'Heavy Duty Wall Mount Tire Repair Supply Storage Cabinet with Magnetic Closure and Lock',
+      '4000-CB',
+    );
+    expect(t.length).toBeLessThanOrEqual(80);
+    expect(t.startsWith('Steelman Heavy Duty')).toBe(true);
+    expect(t.endsWith(' 4000-CB')).toBe(true);
+  });
+  it('does not repeat the brand or part number', () => {
+    expect(composeTitle('Steelman', 'Steelman Crayons 00063', '00063')).toBe(
+      'Steelman Crayons 00063',
+    );
+  });
+});
+
+describe('inheritance, skipping and categories', () => {
+  const parent: Raw = {
+    'salsify:id': 'FROGSA-05',
+    Brand: '212 PERFORMANCE',
+    'Item Name': { 'en-US': 'Leather Gloves' },
+  };
+  const child: Raw = {
+    'salsify:id': 'FROGSA-05-008',
+    'salsify:parent_id': 'FROGSA-05',
+    'Item Name': { 'en-US': 'Leather Gloves, Small' },
+    Brand: '',
+  };
+
+  it('fills a variant from its parent; the variant wins where it has a value', () => {
+    const merged = withInheritance(child, (id) => (id === 'FROGSA-05' ? parent : undefined));
+    expect(merged.Brand).toBe('212 PERFORMANCE');
+    expect(merged['Item Name']).toEqual({ 'en-US': 'Leather Gloves, Small' });
+    expect(merged['salsify:id']).toBe('FROGSA-05-008');
+  });
+
+  it('skips discontinued, restricted and already-listed products', () => {
+    expect(skipReason({ 'Inventory Status': ['Case Pack Program', 'Discontinued'] })).toContain(
+      'Discontinued',
+    );
+    expect(skipReason({ 'Inventory Status': 'Customer Restricted' })).toContain(
+      'Customer Restricted',
+    );
+    expect(skipReason({ 'eBay ID': '1234' })).toBe('Already on eBay (eBay ID 1234)');
+    expect(skipReason(crayons)).toBeNull();
+  });
+
+  it('uses the most specific JSP Category entry', () => {
+    const s = {
+      ...settings,
+      categoryByJspCategory: {
+        'Automotive Tools': '1',
+        'Automotive Tools|Tire Shop|Tire Repair': '2',
+      },
+    };
+    expect(categoryFor(crayons, s)).toEqual({ categoryId: '2', source: 'jsp-category' });
+    expect(categoryFor(crayons, s, '99')).toEqual({ categoryId: '99', source: 'override' });
+  });
+});
+
+describe('variation listings', () => {
+  const glove = (sku: string, size: string, color = 'Black'): Raw => ({
+    ...crayons,
+    'salsify:id': sku,
+    'Part Number': sku,
+    'Item Name': { 'en-US': `Leather Operator Gloves in ${color}, ${size}` },
+    Color: { 'en-US': color },
+    Size: { 'en-US': size },
+    'Glove Size': size,
+    'Apparel Size': size,
+    'Marketplace Image URLs': [`https://images.salsify.com/${sku}.jpg`],
+  });
+  const family = [
+    glove('F-05-008', 'Small'),
+    glove('F-05-009', 'Medium'),
+    glove('F-70-008', 'Small', 'Tan'),
+  ];
+
+  it('detects the axes that tell products apart, without duplicate size axes', () => {
+    expect(detectAxes(family)).toEqual(['Color', 'Glove Size']);
+    expect(detectAxes(family.slice(0, 2))).toEqual(['Glove Size']);
+  });
+
+  it('builds one listing across parents with per-color pictures', () => {
+    const { draft, problems } = mapVariation(family, {
+      settings,
+      familyName: 'Leather Operator Gloves',
+    });
+    expect(problems.filter((p) => p.severity === 'error')).toEqual([]);
+    expect(draft.title).toBe('Steelman Leather Operator Gloves');
+    expect(draft.variations!.axes).toEqual([
+      { name: 'Color', values: ['Black', 'Tan'] },
+      { name: 'Glove Size', values: ['Small', 'Medium'] },
+    ]);
+    expect(draft.variations!.items.map((i) => i.sku)).toEqual(['F-05-008', 'F-05-009', 'F-70-008']);
+    expect(draft.variations!.pictures!.byValue.Tan).toEqual([
+      'https://images.salsify.com/F-70-008.jpg',
+    ]);
+    expect(draft.itemSpecifics.Color).toBeUndefined();
+    expect(draft.itemSpecifics.MPN).toBeUndefined();
+  });
+
+  it('flags a missing axis value until the board supplies one', () => {
+    const noColor = { ...family[2]!, Color: null };
+    const bad = mapVariation(
+      [family[0]!, noColor],
+      { settings },
+      { axes: ['Color', 'Glove Size'] },
+    );
+    expect(bad.problems.some((p) => p.message === 'F-70-008: no Color value')).toBe(true);
+    const fixed = mapVariation(
+      [family[0]!, noColor],
+      { settings },
+      {
+        axes: ['Color', 'Glove Size'],
+        axisValues: { 'F-70-008': { Color: 'Tan' } },
+      },
+    );
+    expect(fixed.problems.filter((p) => p.severity === 'error')).toEqual([]);
+  });
+});
+
+describe('template', () => {
+  const values = (m: Record<string, unknown>) => (name: string) => m[name];
+  it('supports variables, raw, if/else and each', () => {
+    expect(
+      renderTemplate(
+        '{{A}}|{{{A}}}|{{#if B}}y{{else}}n{{/if}}|{{#each C}}[{{this}}]{{/each}}',
+        values({ A: '<i>', C: ['1', '2'] }),
+      ),
+    ).toBe('&lt;i&gt;|<i>|n|[1][2]');
+  });
+  it('lists the fields it uses and rejects bad nesting', () => {
+    expect(templateFields('{{#each Feature Bullets}}{{this}}{{/each}} {{Item Name}}')).toEqual([
+      'Feature Bullets',
+      'Item Name',
+    ]);
+    expect(() => renderTemplate('{{/if}}', values({}))).toThrow(TemplateError);
+    expect(() => renderTemplate('{{else}}', values({}))).toThrow(TemplateError);
+  });
+});
+
+describe('settings', () => {
+  it('normalizes stored values', () => {
+    const s = normalizeOnboardingSettings({
+      autoPublish: true,
+      autoPublishPerRun: 9999,
+      shippingPolicyByShipMethod: { ' UPS ': ' 1 ', bad: 3 },
+    });
+    expect(s.autoPublish).toBe(true);
+    expect(s.autoPublishPerRun).toBe(200);
+    expect(s.shippingPolicyByShipMethod).toEqual({ UPS: '1' });
+    expect(s.brandNames.STEELMAN).toBe('Steelman');
+  });
+});

@@ -20,6 +20,7 @@
     "@emp/db": "workspace:*",
     "@emp/ebay": "workspace:*",
     "@emp/mail": "workspace:*",
+    "@emp/onboarding": "workspace:*",
     "@emp/payouts": "workspace:*",
     "@emp/salsify": "workspace:*",
     "drizzle-orm": "^0.45.4",

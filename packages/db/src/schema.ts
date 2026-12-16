@@ -249,3 +249,70 @@ export const backup = pgTable('backup', {
   verifyDetail: text('verify_detail'),
   deletedAt: ts('deleted_at'),
 });
+
+// -------------------------------------------------------------------------------------------------
+// Onboarding (Salsify → eBay)
+
+/**
+ * One listing to create on eBay: a single product, or several products as one variation listing.
+ * state: error (fails validation) | ready | held | publishing | failed (eBay rejected it) |
+ * published (on eBay, Salsify not yet updated) | live (on eBay and written back to Salsify).
+ */
+export const onboardingListing = pgTable(
+  'onboarding_listing',
+  {
+    id: serial('id').primaryKey(),
+    kind: text('kind').notNull(), // single | variation
+    state: text('state').notNull().default('error'),
+    title: text('title').notNull().default(''),
+    /** Sent to eBay as the Item UUID, so a retried AddFixedPriceItem cannot create a duplicate. */
+    uuid: text('uuid').notNull(),
+    overrides: jsonb('overrides').notNull().default({}),
+    draft: jsonb('draft'),
+    problems: jsonb('problems').notNull().default([]),
+    categorySource: text('category_source'),
+    mappedAt: ts('mapped_at'),
+    verifiedAt: ts('verified_at'),
+    verifyResult: jsonb('verify_result'),
+    ebayItemId: text('ebay_item_id'),
+    publishedAt: ts('published_at'),
+    /** Null when auto-publish created it. */
+    publishedByUserId: integer('published_by_user_id'),
+    writtenBackAt: ts('written_back_at'),
+    lastError: text('last_error'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [index('onboarding_listing_state_idx').on(t.state)],
+);
+
+/** A product from the onboarding smart list, and the listing it belongs to. */
+export const onboardingProduct = pgTable(
+  'onboarding_product',
+  {
+    salsifyId: text('salsify_id').primaryKey(),
+    partNumber: text('part_number'),
+    parentId: text('parent_id'),
+    /** Salsify parent ID, or the product's own ID when it has no parent. */
+    familyKey: text('family_key').notNull(),
+    listingId: integer('listing_id').references(() => onboardingListing.id, {
+      onDelete: 'set null',
+    }),
+    onList: boolean('on_list').notNull().default(true),
+    /** Why it is not being listed (Discontinued, already on eBay…), or null. */
+    skipReason: text('skip_reason'),
+    firstSeenAt: ts('first_seen_at').notNull().defaultNow(),
+    lastSeenAt: ts('last_seen_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('onboarding_product_listing_idx').on(t.listingId),
+    index('onboarding_product_family_idx').on(t.familyKey),
+  ],
+);
+
+/** eBay item specifics per category (Taxonomy API), cached for a week. */
+export const ebayCategoryAspects = pgTable('ebay_category_aspects', {
+  categoryId: text('category_id').primaryKey(),
+  aspects: jsonb('aspects').notNull(),
+  fetchedAt: ts('fetched_at').notNull().defaultNow(),
+});

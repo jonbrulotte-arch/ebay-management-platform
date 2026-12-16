@@ -1,6 +1,7 @@
 import { XMLParser } from 'fast-xml-parser';
 import type { LiveListing } from '@emp/core';
 import { ebayHosts, type EbayEnv } from './environment';
+import { itemXml, type ListingDraft } from './listing';
 
 /** Trading API compatibility level; bump deliberately after reading eBay's release notes. */
 export const TRADING_COMPAT_LEVEL = '1349';
@@ -17,14 +18,7 @@ export class TradingApiError extends Error {
   }
 }
 
-export function xmlEscape(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
+export { xmlEscape } from './xml';
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -34,7 +28,9 @@ const parser = new XMLParser({
     [
       'GetMyeBaySellingResponse.ActiveList.ItemArray.Item',
       'GetMyeBaySellingResponse.ActiveList.ItemArray.Item.Variations.Variation',
-    ].includes(String(jpath)) || name === 'Errors',
+    ].includes(String(jpath)) ||
+    name === 'Errors' ||
+    /Response\.Fees\.Fee$/.test(String(jpath)),
 });
 
 type Xml = Record<string, unknown>;
@@ -97,6 +93,19 @@ export class TradingClient {
     return root;
   }
 
+  /** Check a listing with eBay without creating it. Throws TradingApiError if eBay rejects it. */
+  async verifyAddFixedPriceItem(draft: ListingDraft): Promise<PublishResult> {
+    return publishResult(await this.call('VerifyAddFixedPriceItem', itemXml(draft)));
+  }
+
+  /** Create the listing. Throws TradingApiError if eBay rejects it. */
+  async addFixedPriceItem(draft: ListingDraft): Promise<PublishResult & { itemId: string }> {
+    const result = publishResult(await this.call('AddFixedPriceItem', itemXml(draft)));
+    if (!result.itemId)
+      throw new TradingApiError('AddFixedPriceItem returned no ItemID', 'AddFixedPriceItem', []);
+    return { ...result, itemId: result.itemId };
+  }
+
   /** All active listings via GetMyeBaySelling (200 per page; ~12 calls for 2,300 listings). */
   async getActiveListings(): Promise<LiveListing[]> {
     const out: LiveListing[] = [];
@@ -150,4 +159,27 @@ export function parseActiveList(root: Xml): { listings: LiveListing[]; totalPage
     };
   });
   return { listings, totalPages: Number.isFinite(totalPages) ? totalPages : 1 };
+}
+
+export interface PublishResult {
+  /** Set by AddFixedPriceItem; VerifyAddFixedPriceItem returns no item ID. */
+  itemId: string | null;
+  /** Insertion and upgrade fees that are not zero, e.g. { ListingFee: 0.35 }. */
+  fees: Record<string, number>;
+  /** eBay warnings (the listing was accepted anyway). */
+  warnings: string[];
+}
+
+/** Read item ID, fees and warnings from an (Verify)AddFixedPriceItem response. Exported for tests. */
+export function publishResult(root: Xml): PublishResult {
+  const fees: Record<string, number> = {};
+  for (const fee of ((root.Fees as Xml | undefined)?.Fee as Xml[] | undefined) ?? []) {
+    const amount = Number(text(fee.Fee));
+    const name = text(fee.Name);
+    if (name && Number.isFinite(amount) && amount !== 0) fees[name] = amount;
+  }
+  const warnings = ((root.Errors as Xml[] | undefined) ?? [])
+    .filter((e) => String(e.SeverityCode ?? '') === 'Warning')
+    .map((e) => `[${String(e.ErrorCode ?? '')}] ${String(e.LongMessage ?? e.ShortMessage ?? '')}`);
+  return { itemId: text(root.ItemID), fees, warnings };
 }
