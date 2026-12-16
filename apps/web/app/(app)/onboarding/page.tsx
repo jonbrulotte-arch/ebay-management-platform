@@ -25,8 +25,8 @@ import {
 import { can, requireUser } from '@/lib/auth';
 import { db } from '@/lib/server';
 import { cn } from '@/lib/utils';
-import { groupFamily, groupSelected, refreshBoard } from './actions';
-import { SelectAll, TickedCount } from './selection';
+import { groupFamily, groupSelected, publishSelected, refreshBoard } from './actions';
+import { PublishTicked, SelectAll, TickedCount } from './selection';
 import { errorsOf, money, StateBadge, warningsOf } from './state';
 
 export const metadata: Metadata = { title: 'Onboarding' };
@@ -82,6 +82,8 @@ export default async function OnboardingPage({
   const user = await requireUser('onboarding.view');
   const { view = 'attention', cat = ALL, jsp = ALL, ok, error } = await searchParams;
   const canPublish = can(user, 'listings.publish');
+  // Publishing also writes the eBay ID back to Salsify.
+  const canPublishNow = canPublish && can(user, 'salsify.writeback');
   const [listings, skipped, settings] = await Promise.all([
     boardListings(db()),
     skippedProducts(db()),
@@ -324,10 +326,19 @@ export default async function OnboardingPage({
               >
                 Group ticked listings
               </SubmitButton>
-              <button type="submit" className={buttonVariants({ size: 'sm' })}>
+              <button
+                type="submit"
+                className={buttonVariants({
+                  size: 'sm',
+                  variant: view === 'ready' && canPublishNow ? 'outline' : 'default',
+                })}
+              >
                 <Table2 className="h-4 w-4" />
                 Bulk edit ticked
               </button>
+              {view === 'ready' && canPublishNow ? (
+                <PublishTicked form="selected" action={publishSelected} />
+              ) : null}
             </form>
           ) : null}
 

@@ -2,6 +2,7 @@
 
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
+import { after } from 'next/server';
 import { audit } from '@emp/auth';
 import { onboardingListing, onboardingProduct } from '@emp/db';
 import {
@@ -344,5 +345,58 @@ export async function saveBulk(form: FormData) {
     const msg = `Saved ${saved} listing${saved === 1 ? '' : 's'}: ${ready} ready, ${withProblems} with problems left to fix.`;
     if (failed.length) throw new Error(`${msg} Not saved: ${failed.join('; ')}`);
     return msg;
+  });
+}
+
+/**
+ * Publish the ticked Ready listings to eBay. eBay takes a few seconds per listing, so they are
+ * published one at a time after the page has answered; each moves to On eBay (or back to Needs
+ * attention if eBay rejects it) as it finishes.
+ */
+export async function publishSelected(form: FormData) {
+  await run(`${BOARD}?view=ready`, async () => {
+    const user = await assertPermission('listings.publish');
+    await assertPermission('salsify.writeback');
+    const ticked = [
+      ...new Set(
+        form
+          .getAll('id')
+          .map(Number)
+          .filter((n) => Number.isInteger(n) && n > 0),
+      ),
+    ].slice(0, MAX_BULK_LISTINGS);
+    if (!ticked.length) throw new Error('Tick the listings to publish first.');
+    const rows = await db()
+      .select({ id: onboardingListing.id })
+      .from(onboardingListing)
+      .where(and(inArray(onboardingListing.id, ticked), eq(onboardingListing.state, 'ready')))
+      .orderBy(onboardingListing.id);
+    const ids = rows.map((r) => r.id);
+    if (!ids.length) throw new Error('None of the ticked listings are Ready to publish.');
+    await audit(db(), {
+      userId: user.id,
+      action: 'onboarding.bulk-publish',
+      details: { listings: ids },
+    });
+    after(async () => {
+      const deps = onboardingDeps();
+      for (const id of ids) {
+        try {
+          // Each listing is re-checked and claimed first; one already taken is skipped.
+          await publishListing(deps, id, user.id);
+        } catch (e) {
+          console.error(`Bulk publish: listing ${id} failed: ${errorMessage(e)}`);
+        }
+      }
+    });
+    const skipped = ticked.length - ids.length;
+    return (
+      `Publishing ${ids.length} listing${ids.length === 1 ? '' : 's'} to eBay, one at a time. ` +
+      'Each moves to On eBay when eBay accepts it; any eBay rejects go to Needs attention. ' +
+      'Reload to follow along.' +
+      (skipped
+        ? ` ${skipped} ticked listing${skipped === 1 ? ' was' : 's were'} not Ready and ${skipped === 1 ? 'was' : 'were'} left alone.`
+        : '')
+    );
   });
 }

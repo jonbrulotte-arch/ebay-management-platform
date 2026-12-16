@@ -531,6 +531,17 @@ category and each item specific of the listings' categories:
   Listings already sent to eBay are left out. **Group ticked listings** uses the same ticks, and
   works only for listings without variations.
 
+**Publishing several listings.** On the **Ready** tab, tick listings (or tick all with the header
+box) and choose **Publish ticked to eBay**, then confirm. This needs both `listings.publish` and
+`salsify.writeback`. The listings are published one at a time on the server after the page
+answers, because eBay takes a few seconds for each one:
+
+- **Accepted:** each listing moves to **On eBay** and its eBay ID is written back to Salsify.
+- **Rejected:** a listing eBay rejects goes to **Needs attention** with eBay's message.
+- **Ticked but not Ready:** these are left alone.
+- **Following progress:** reload the page.
+- **Interrupted:** if the web container restarts partway, the listings not yet sent stay in Ready.
+
 ### Backups and restore
 
 The platform backs itself up: every night at 1:30 AM ET the worker writes an encrypted `pg_dump`

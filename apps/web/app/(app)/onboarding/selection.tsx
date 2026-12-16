@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Send } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 const boxes = (form: string) => [
   ...document.querySelectorAll<HTMLInputElement>(`input[type=checkbox][name=id][form="${form}"]`),
@@ -48,5 +50,34 @@ export function TickedCount({ form }: { form: string }) {
     <span className="text-sm text-gray-500">
       {n ? `${n} ticked` : 'Tick listings to edit them together'}
     </span>
+  );
+}
+
+/** Submits the ticked listings to `action` after the user confirms publishing them to eBay. */
+export function PublishTicked({
+  form,
+  action,
+}: {
+  form: string;
+  action: (data: FormData) => Promise<void>;
+}) {
+  return (
+    <Button
+      type="submit"
+      size="sm"
+      formAction={action}
+      onClick={(e) => {
+        const n = boxes(form).filter((b) => b.checked).length;
+        if (!n) {
+          e.preventDefault();
+          window.alert('Tick the listings to publish first.');
+        } else if (!window.confirm(`Publish ${n} listing${n === 1 ? '' : 's'} to eBay now?`)) {
+          e.preventDefault();
+        }
+      }}
+    >
+      <Send className="h-4 w-4" />
+      Publish ticked to eBay
+    </Button>
   );
 }
