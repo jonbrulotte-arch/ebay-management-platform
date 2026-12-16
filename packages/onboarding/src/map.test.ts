@@ -614,6 +614,23 @@ describe('item specifics defaults per eBay category', () => {
   });
 });
 
+describe('shipping policy per listing', () => {
+  it("uses the listing's own shipping policy over the ship-method mapping", () => {
+    expect(mapSingle(crayons, { settings }).draft.sellerProfiles.shippingProfileId).toBe('S-ups');
+    const own = mapSingle(crayons, { settings }, { shippingPolicyId: '6200000001' });
+    expect(own.draft.sellerProfiles.shippingProfileId).toBe('6200000001');
+    expect(own.problems.filter((p) => p.field === 'shippingPolicy')).toEqual([]);
+  });
+  it('fixes a missing mapping for that listing', () => {
+    const none = { ...settings, shippingPolicyByShipMethod: {}, defaultShippingPolicyId: '' };
+    expect(mapSingle(crayons, { settings: none }).problems).toContainEqual(
+      expect.objectContaining({ field: 'shippingPolicy' }),
+    );
+    const own = mapSingle(crayons, { settings: none }, { shippingPolicyId: '6200000001' });
+    expect(own.problems.filter((p) => p.field === 'shippingPolicy')).toEqual([]);
+  });
+});
+
 describe('item location fallback', () => {
   it('uses the first warehouse site when Settings has no ZIP code', () => {
     const { draft, problems } = mapSingle(crayons, {

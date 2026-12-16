@@ -29,6 +29,7 @@ import {
 import { back, errorMessage, isNextSignal } from '@/lib/actions';
 import { assertPermission } from '@/lib/auth';
 import { db, onboardingDeps } from '@/lib/server';
+import { AUTO_POLICY } from './shipping-policy';
 import { MAX_BULK_LISTINGS, parseAxisValues, parseBulkChanges, parseSpecifics } from './parse';
 
 const BOARD = '/onboarding';
@@ -179,6 +180,12 @@ export async function saveOverrides(form: FormData) {
     const title = String(form.get('title') ?? '').trim();
     if (title) overrides.title = title;
     if (categoryId) overrides.categoryId = categoryId;
+    const shippingPolicyId = String(form.get('shippingPolicyId') ?? '').trim();
+    if (shippingPolicyId && shippingPolicyId !== AUTO_POLICY) {
+      if (!/^\d+$/.test(shippingPolicyId))
+        throw new Error('The eBay shipping policy ID is a number, e.g. 6200000001.');
+      overrides.shippingPolicyId = shippingPolicyId;
+    }
     const fromFields = specificsFromFields(form);
     const specifics = {
       ...fromFields,

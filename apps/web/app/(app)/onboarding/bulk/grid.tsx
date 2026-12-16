@@ -11,7 +11,11 @@ import type { BulkColumn, BulkRow } from './types';
 
 const cellKey = (row: number, col: string) => `${row}\u0000${col}`;
 
-const WIDTH: Record<string, string> = { title: 'w-96 min-w-96', categoryId: 'w-32 min-w-32' };
+const WIDTH: Record<string, string> = {
+  title: 'w-96 min-w-96',
+  categoryId: 'w-32 min-w-32',
+  shippingPolicyId: 'w-60 min-w-60',
+};
 
 const saved = (r: BulkRow, col: string) => r.overrides[col] ?? '';
 const locked = (r: BulkRow, col: string) => r.locked.includes(col);
@@ -50,7 +54,7 @@ export function BulkGrid({
   const [mapping, setMapping] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const inputs = useRef(new Map<string, HTMLInputElement>());
+  const inputs = useRef(new Map<string, HTMLInputElement | HTMLSelectElement>());
   const visible = useMemo(() => columns.filter((c) => showAll || c.main), [columns, showAll]);
   const hidden = columns.length - columns.filter((c) => c.main).length;
 
@@ -92,18 +96,25 @@ export function BulkGrid({
     const el = inputs.current.get(cellKey(r.id, c.key));
     if (el) {
       el.focus();
-      el.select();
+      if (el instanceof HTMLInputElement) el.select();
     }
   };
 
-  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, ri: number, ci: number) => {
+  const onKeyDown = (
+    e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
+    ri: number,
+    ci: number,
+  ) => {
     const el = e.currentTarget;
-    const atStart = el.selectionStart === 0 && el.selectionEnd === 0;
-    const atEnd = el.selectionStart === el.value.length && el.selectionEnd === el.value.length;
-    if (e.key === 'ArrowDown' || (e.key === 'Enter' && !e.shiftKey)) {
+    // In a drop-down, up and down choose an option; left and right always move.
+    const isSelect = el instanceof HTMLSelectElement;
+    const atStart = isSelect || (el.selectionStart === 0 && el.selectionEnd === 0);
+    const atEnd =
+      isSelect || (el.selectionStart === el.value.length && el.selectionEnd === el.value.length);
+    if ((e.key === 'ArrowDown' && !isSelect) || (e.key === 'Enter' && !e.shiftKey)) {
       e.preventDefault();
       focus(ri + 1, ci);
-    } else if (e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey)) {
+    } else if ((e.key === 'ArrowUp' && !isSelect) || (e.key === 'Enter' && e.shiftKey)) {
       e.preventDefault();
       focus(ri - 1, ci);
     } else if (e.key === 'ArrowLeft' && atStart) {
@@ -140,7 +151,12 @@ export function BulkGrid({
       if (!r) return;
       line.split('\t').forEach((value, dc) => {
         const c = visible[ci + dc];
-        if (c && !locked(r, c.key)) updates.push([cellKey(r.id, c.key), value.trim()]);
+        if (!c || locked(r, c.key)) return;
+        const v = value.trim();
+        if (!c.options) return void updates.push([cellKey(r.id, c.key), v]);
+        // A drop-down column takes an option's value or its name (e.g. a policy name from Excel).
+        const o = c.options.find((x) => x.value === v || x.label.toLowerCase() === v.toLowerCase());
+        if (o || !v) updates.push([cellKey(r.id, c.key), o?.value ?? '']);
       });
     });
     set(updates);
@@ -324,6 +340,7 @@ export function BulkGrid({
                     const problem = r.errors.find(
                       (e) =>
                         e.field === c.key ||
+                        (c.key === 'shippingPolicyId' && e.field === 'shippingPolicy') ||
                         (c.key.startsWith('spec:') &&
                           e.field === `itemSpecifics.${c.key.slice(5)}`),
                     );
@@ -342,29 +359,59 @@ export function BulkGrid({
                           problem && !dirty && 'bg-red-50',
                         )}
                       >
-                        <input
-                          ref={(el) => {
-                            if (el) inputs.current.set(k, el);
-                            else inputs.current.delete(k);
-                          }}
-                          aria-label={`${c.label} for ${r.skus}`}
-                          value={isLocked ? '' : value}
-                          disabled={isLocked}
-                          placeholder={isLocked ? '' : now}
-                          list={c.values.length ? `bulk-values-${columns.indexOf(c)}` : undefined}
-                          title={
-                            isLocked
-                              ? "Not an item specific of this listing's category (or set per variation)"
-                              : [problem?.message, hint].filter(Boolean).join('\n') || undefined
-                          }
-                          onChange={(e) => set([[k, e.target.value]])}
-                          onKeyDown={(e) => onKeyDown(e, ri, ci)}
-                          onPaste={(e) => onPaste(e, ri, ci)}
-                          className={cn(
-                            'block h-9 w-full bg-transparent px-2 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:relative focus:z-0 focus:ring-2 focus:ring-blue-500 focus:ring-inset disabled:cursor-not-allowed',
-                            problem && !dirty && 'placeholder:text-red-400',
-                          )}
-                        />
+                        {c.options && !isLocked ? (
+                          <select
+                            ref={(el) => {
+                              if (el) inputs.current.set(k, el);
+                              else inputs.current.delete(k);
+                            }}
+                            aria-label={`${c.label} for ${r.skus}`}
+                            value={value}
+                            title={problem?.message}
+                            onChange={(e) => set([[k, e.target.value]])}
+                            onKeyDown={(e) => onKeyDown(e, ri, ci)}
+                            className={cn(
+                              'block h-9 w-full bg-transparent px-1.5 text-sm outline-none focus:relative focus:z-0 focus:ring-2 focus:ring-blue-500 focus:ring-inset',
+                              value ? 'text-gray-900' : 'text-gray-400',
+                            )}
+                          >
+                            <option value="">
+                              {`Automatic${!saved(r, c.key) && now ? `: ${c.options.find((o) => o.value === now)?.label ?? now}` : ''}`}
+                            </option>
+                            {value && !c.options.some((o) => o.value === value) ? (
+                              <option value={value}>{value} (not found on eBay)</option>
+                            ) : null}
+                            {c.options.map((o) => (
+                              <option key={o.value} value={o.value} className="text-gray-900">
+                                {o.label}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            ref={(el) => {
+                              if (el) inputs.current.set(k, el);
+                              else inputs.current.delete(k);
+                            }}
+                            aria-label={`${c.label} for ${r.skus}`}
+                            value={isLocked ? '' : value}
+                            disabled={isLocked}
+                            placeholder={isLocked ? '' : now}
+                            list={c.values.length ? `bulk-values-${columns.indexOf(c)}` : undefined}
+                            title={
+                              isLocked
+                                ? "Not an item specific of this listing's category (or set per variation)"
+                                : [problem?.message, hint].filter(Boolean).join('\n') || undefined
+                            }
+                            onChange={(e) => set([[k, e.target.value]])}
+                            onKeyDown={(e) => onKeyDown(e, ri, ci)}
+                            onPaste={(e) => onPaste(e, ri, ci)}
+                            className={cn(
+                              'block h-9 w-full bg-transparent px-2 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:relative focus:z-0 focus:ring-2 focus:ring-blue-500 focus:ring-inset disabled:cursor-not-allowed',
+                              problem && !dirty && 'placeholder:text-red-400',
+                            )}
+                          />
+                        )}
                       </td>
                     );
                   })}

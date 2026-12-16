@@ -120,5 +120,9 @@ describe('bulk editor changes', () => {
   it('rejects a category that is not a number, and unreadable input', () => {
     expect(() => parseBulkChanges('{"1":{"categoryId":"gloves"}}')).toThrow(/category number/);
     expect(() => parseBulkChanges('not json')).toThrow(/could not be read/);
+    expect(() => parseBulkChanges('{"1":{"shippingPolicyId":"UPS"}}')).toThrow(/shipping policy/);
+    expect(parseBulkChanges('{"1":{"shippingPolicyId":"6200000001"}}').get(1)).toEqual({
+      shippingPolicyId: '6200000001',
+    });
   });
 });

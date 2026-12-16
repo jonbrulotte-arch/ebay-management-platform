@@ -785,13 +785,14 @@ export async function setOverrides(db: Db, id: number, overrides: ListingOverrid
 export interface OverrideEdit {
   title?: string | null;
   categoryId?: string | null;
+  shippingPolicyId?: string | null;
   itemSpecifics?: Record<string, string[] | null>;
 }
 
 /** Apply an edit on top of a listing's overrides, keeping the rest. Returns the new overrides. */
 export function applyOverrideEdit(current: ListingOverrides, edit: OverrideEdit): ListingOverrides {
   const o: ListingOverrides = structuredClone(current);
-  for (const key of ['title', 'categoryId'] as const) {
+  for (const key of ['title', 'categoryId', 'shippingPolicyId'] as const) {
     if (!(key in edit)) continue;
     const v = edit[key]?.trim();
     if (v) o[key] = v;

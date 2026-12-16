@@ -61,7 +61,7 @@ export const MAX_BULK_LISTINGS = 500;
 
 /**
  * The bulk editor's changes: JSON of listing ID → column → text, where a column is "title",
- * "categoryId" or "spec:<item specific>". Text is what's in the cell; empty removes the override.
+ * "categoryId", "shippingPolicyId" or "spec:<item specific>". Text is what's in the cell; empty removes the override.
  * Several values in one cell are separated with ";".
  */
 export function parseBulkChanges(json: string): Map<number, OverrideEdit> {
@@ -81,9 +81,11 @@ export function parseBulkChanges(json: string): Map<number, OverrideEdit> {
     for (const [col, raw] of Object.entries(cells as Record<string, unknown>)) {
       if (typeof raw !== 'string') continue;
       const value = raw.trim();
-      if (col === 'title' || col === 'categoryId') {
+      if (col === 'title' || col === 'categoryId' || col === 'shippingPolicyId') {
         if (col === 'categoryId' && value && !/^\d+$/.test(value))
           throw new Error(`"${value}" is not an eBay category number (e.g. 179466).`);
+        if (col === 'shippingPolicyId' && value && !/^\d+$/.test(value))
+          throw new Error(`"${value}" is not an eBay shipping policy ID.`);
         edit[col] = value || null;
       } else if (col.startsWith('spec:') && col.length > 5) {
         const values = value

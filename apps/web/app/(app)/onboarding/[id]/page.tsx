@@ -17,7 +17,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { can, requireUser } from '@/lib/auth';
-import { db } from '@/lib/server';
+import { db, shippingPolicies } from '@/lib/server';
 import {
   dryRun,
   hold,
@@ -30,6 +30,7 @@ import {
 } from '../actions';
 import { formatAxisValues, formatSpecifics } from '../parse';
 import { ItemSpecificsFields } from './item-specifics';
+import { policyName, ShippingPolicyField } from '../shipping-policy';
 import { errorsOf, money, StateBadge, warningsOf } from '../state';
 
 export const metadata: Metadata = { title: 'Onboarding listing' };
@@ -84,6 +85,7 @@ export default async function ListingPage({
   const errors = errorsOf(l.problems);
   const warnings = warningsOf(l.problems);
   const d = l.draft;
+  const policies = await shippingPolicies();
   const orgId = loadEnv().SALSIFY_ORG_ID;
   const hidden = <input type="hidden" name="id" value={l.id} />;
 
@@ -283,7 +285,14 @@ export default async function ListingPage({
                   <Fact label="UPC">{d.upc || 'Does not apply'}</Fact>
                 </>
               )}
-              <Fact label="Shipping policy">{d.sellerProfiles.shippingProfileId || '—'}</Fact>
+              <Fact label="Shipping policy">
+                {d.sellerProfiles.shippingProfileId
+                  ? policyName(policies, d.sellerProfiles.shippingProfileId)
+                  : '—'}
+                {l.overrides.shippingPolicyId ? (
+                  <span className="text-gray-500"> (chosen for this listing)</span>
+                ) : null}
+              </Fact>
               <Fact label="Ships from">
                 {[d.location?.postalCode, d.location?.location].filter(Boolean).join(', ') || '—'}
               </Fact>
@@ -397,6 +406,7 @@ export default async function ListingPage({
                   suggestFor={d?.title || l.title}
                 />
               </div>
+              <ShippingPolicyField value={l.overrides.shippingPolicyId ?? ''} policies={policies} />
               <div>
                 <h3 className="text-sm font-medium text-gray-900">Item specifics</h3>
                 <p className="mt-0.5 mb-3 text-xs text-gray-500">

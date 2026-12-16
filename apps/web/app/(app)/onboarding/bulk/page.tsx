@@ -12,7 +12,7 @@ import {
 import { Alert } from '@/components/form';
 import { Page } from '@/components/page';
 import { can, requireUser } from '@/lib/auth';
-import { db } from '@/lib/server';
+import { db, shippingPolicies } from '@/lib/server';
 import { saveBulk, saveSalsifyProperty, syncSalsify } from '../actions';
 import { MAX_BULK_LISTINGS } from '../parse';
 import { STATE_LABEL } from '../state';
@@ -81,10 +81,12 @@ export default async function BulkEditPage({
     const current: Record<string, string> = {
       title: d?.title ?? '',
       categoryId: d?.categoryId ?? '',
+      shippingPolicyId: d?.sellerProfiles.shippingProfileId ?? '',
     };
     const overrides: Record<string, string> = {
       title: l.overrides.title ?? '',
       categoryId: l.overrides.categoryId ?? '',
+      shippingPolicyId: l.overrides.shippingPolicyId ?? '',
     };
     for (const [name, v] of Object.entries(d?.itemSpecifics ?? {}))
       current[`spec:${name}`] = join(v);
@@ -132,6 +134,7 @@ export default async function BulkEditPage({
       Number(b.recommended) - Number(a.recommended) ||
       a.label.localeCompare(b.label),
   );
+  const policies = await shippingPolicies();
   const columns: BulkColumn[] = [
     {
       key: 'title',
@@ -150,6 +153,17 @@ export default async function BulkEditPage({
       multiValued: false,
       values: [],
       main: true,
+    },
+    {
+      key: 'shippingPolicyId',
+      label: 'Shipping policy',
+      required: false,
+      recommended: false,
+      multiValued: false,
+      values: [],
+      main: true,
+      // Without eBay's list (not connected), the column takes policy IDs as text.
+      ...(policies ? { options: policies.map((p) => ({ value: p.id, label: p.name })) } : {}),
     },
     ...specs,
   ];

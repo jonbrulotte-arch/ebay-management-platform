@@ -23,6 +23,8 @@ export interface Problem {
 export interface ListingOverrides {
   title?: string;
   categoryId?: string;
+  /** eBay shipping (fulfillment) policy ID for this listing, instead of the ship-method mapping. */
+  shippingPolicyId?: string;
   itemSpecifics?: Record<string, string[]>;
   /** Variation listings: axis names, e.g. ["Color", "Glove Size"]. */
   axes?: string[];
@@ -222,10 +224,12 @@ export function shipMethodFor(raw: Raw): string | null {
   return null;
 }
 
-function shippingPolicyFor(raw: Raw, settings: OnboardingSettings) {
+function shippingPolicyFor(raw: Raw, settings: OnboardingSettings, override?: string) {
   const method = shipMethodFor(raw);
   const policy =
-    (method && settings.shippingPolicyByShipMethod[method]) || settings.defaultShippingPolicyId;
+    override?.trim() ||
+    (method && settings.shippingPolicyByShipMethod[method]) ||
+    settings.defaultShippingPolicyId;
   return { method, policy };
 }
 
@@ -465,7 +469,7 @@ function common(raw: Raw, ctx: MapContext, overrides: ListingOverrides, problems
         'No eBay category: set eBay Category Number in Salsify, map its JSP Category in Settings, or choose one here',
       severity: 'error',
     });
-  const { method, policy } = shippingPolicyFor(raw, settings);
+  const { method, policy } = shippingPolicyFor(raw, settings, overrides.shippingPolicyId);
   if (!policy)
     problems.push({
       field: 'shippingPolicy',

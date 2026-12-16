@@ -148,3 +148,26 @@ export function policiesClient() {
 export function taxonomyClient() {
   return new TaxonomyClient(userRest());
 }
+
+const policyCache = globalThis as unknown as {
+  empShippingPolicies?: { at: number; list: { id: string; name: string }[] };
+};
+
+/**
+ * The seller's eBay shipping (fulfillment) policies, for the listing and bulk-edit pickers. Kept
+ * for five minutes; null when eBay can't be asked (not connected), so pages fall back to an ID box.
+ */
+export async function shippingPolicies(): Promise<{ id: string; name: string }[] | null> {
+  const hit = policyCache.empShippingPolicies;
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.list;
+  try {
+    const list = (await policiesClient().all())
+      .filter((p) => p.kind === 'fulfillment')
+      .map((p) => ({ id: p.id, name: p.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    policyCache.empShippingPolicies = { at: Date.now(), list };
+    return list;
+  } catch {
+    return null;
+  }
+}

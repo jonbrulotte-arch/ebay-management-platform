@@ -22,6 +22,12 @@ describe('applyOverrideEdit', () => {
     expect(current.itemSpecifics.Color).toEqual(['Red']);
   });
 
+  it('sets and clears the shipping policy', () => {
+    const set = applyOverrideEdit(current, { shippingPolicyId: ' 6200000001 ' });
+    expect(set.shippingPolicyId).toBe('6200000001');
+    expect(applyOverrideEdit(set, { shippingPolicyId: null }).shippingPolicyId).toBeUndefined();
+  });
+
   it('removes overrides that are emptied', () => {
     const o = applyOverrideEdit(current, {
       title: ' ',

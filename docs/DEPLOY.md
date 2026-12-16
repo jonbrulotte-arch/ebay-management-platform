@@ -544,6 +544,13 @@ category and each item specific of the listings' categories:
   Listings already sent to eBay are left out. **Group ticked listings** uses the same ticks, and
   works only for listings without variations.
 
+**Shipping policy per listing.** A listing's eBay shipping policy normally comes from its ship
+method, through the mapping in Settings. To use another policy for one listing, choose it under
+**eBay shipping policy** on the listing page. In the bulk editor, use the **Shipping policy**
+column. Both list the policies on your eBay account, and **Automatic** goes back to the
+ship-method mapping. A pasted policy name or ID is accepted. If eBay can't be reached, the field
+takes a policy ID instead.
+
 **When eBay rejects a listing.** The listing goes to **Needs attention** as "eBay rejected",
 with eBay's message. It stays there until something changes:
 

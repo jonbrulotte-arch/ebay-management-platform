@@ -1,7 +1,7 @@
 /** Data the bulk editor page hands to the grid (plain JSON, no functions). */
 
 export interface BulkColumn {
-  /** "title", "categoryId" or "spec:<item specific>". */
+  /** "title", "categoryId", "shippingPolicyId" or "spec:<item specific>". */
   key: string;
   label: string;
   required: boolean;
@@ -11,6 +11,8 @@ export interface BulkColumn {
   values: string[];
   /** Shown without "Show all item specifics". */
   main: boolean;
+  /** A drop-down column: its choices (an empty value means automatic). */
+  options?: { value: string; label: string }[];
 }
 
 export interface BulkRow {
