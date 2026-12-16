@@ -31,7 +31,9 @@ jobs:
       # default client is newer and writes settings a 16 server rejects).
       - name: PostgreSQL 16 client tools
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-16
           echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
