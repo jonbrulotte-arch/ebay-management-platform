@@ -92,20 +92,36 @@ function userRest() {
   });
 }
 
-/** Clients for onboarding actions on the board (dry run, publish, write-back). */
+/**
+ * Clients for onboarding actions on the board. Built on first use, so checking a listing works
+ * without Salsify credentials and only the actions that need Salsify or eBay report them missing.
+ */
 export function onboardingDeps(): OnboardingDeps {
   const env = loadEnv();
+  let salsify: SalsifyClient | undefined;
+  let trading: TradingClient | undefined;
+  const s = () =>
+    (salsify ??= new SalsifyClient({
+      orgId: requireEnv(env, 'SALSIFY_ORG_ID'),
+      apiToken: requireEnv(env, 'SALSIFY_API_TOKEN'),
+    }));
+  const t = () =>
+    (trading ??= new TradingClient({
+      env: env.EBAY_ENV,
+      getAccessToken: () => getUserAccessToken(tokenStore(), ebayOAuth()),
+    }));
   const taxonomy = new TaxonomyClient(userRest());
   return {
     db: db(),
-    salsify: new SalsifyClient({
-      orgId: requireEnv(env, 'SALSIFY_ORG_ID'),
-      apiToken: requireEnv(env, 'SALSIFY_API_TOKEN'),
-    }),
-    trading: new TradingClient({
-      env: env.EBAY_ENV,
-      getAccessToken: () => getUserAccessToken(tokenStore(), ebayOAuth()),
-    }),
+    salsify: {
+      iterateProducts: (opts) => s().iterateProducts(opts),
+      getProduct: (id) => s().getProduct(id),
+      updateProduct: (id, props) => s().updateProduct(id, props),
+    },
+    trading: {
+      verifyAddFixedPriceItem: (d) => t().verifyAddFixedPriceItem(d),
+      addFixedPriceItem: (d) => t().addFixedPriceItem(d),
+    },
     fetchAspects: (categoryId) => taxonomy.aspects(categoryId),
     listId: env.SALSIFY_ONBOARDING_LIST_ID,
   };

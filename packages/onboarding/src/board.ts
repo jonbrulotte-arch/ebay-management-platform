@@ -1,0 +1,139 @@
+import { asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
+import { onboardingListing, onboardingProduct, salsifyProduct, type Db } from '@emp/db';
+import type { ListingDraft } from '@emp/ebay';
+import { F } from '@emp/salsify';
+import { shipMethodFor, list, type ListingOverrides, type Problem, type Raw } from './map';
+import type { ListingState, VerifyResult } from './pipeline';
+
+export interface BoardMember {
+  salsifyId: string;
+  partNumber: string | null;
+  parentId: string | null;
+  familyKey: string;
+}
+
+export interface BoardListing {
+  id: number;
+  kind: 'single' | 'variation';
+  state: ListingState;
+  title: string;
+  problems: Problem[];
+  draft: ListingDraft | null;
+  overrides: ListingOverrides;
+  categorySource: string | null;
+  verifiedAt: Date | null;
+  verifyResult: VerifyResult | null;
+  ebayItemId: string | null;
+  publishedAt: Date | null;
+  publishedByUserId: number | null;
+  writtenBackAt: Date | null;
+  lastError: string | null;
+  mappedAt: Date | null;
+  updatedAt: Date;
+  members: BoardMember[];
+}
+
+function toBoard(row: typeof onboardingListing.$inferSelect, members: BoardMember[]): BoardListing {
+  return {
+    id: row.id,
+    kind: row.kind as BoardListing['kind'],
+    state: row.state as ListingState,
+    title: row.title,
+    problems: (row.problems ?? []) as Problem[],
+    draft: (row.draft ?? null) as ListingDraft | null,
+    overrides: (row.overrides ?? {}) as ListingOverrides,
+    categorySource: row.categorySource,
+    verifiedAt: row.verifiedAt,
+    verifyResult: (row.verifyResult ?? null) as VerifyResult | null,
+    ebayItemId: row.ebayItemId,
+    publishedAt: row.publishedAt,
+    publishedByUserId: row.publishedByUserId,
+    writtenBackAt: row.writtenBackAt,
+    lastError: row.lastError,
+    mappedAt: row.mappedAt,
+    updatedAt: row.updatedAt,
+    members,
+  };
+}
+
+const memberCols = {
+  salsifyId: onboardingProduct.salsifyId,
+  partNumber: onboardingProduct.partNumber,
+  parentId: onboardingProduct.parentId,
+  familyKey: onboardingProduct.familyKey,
+  listingId: onboardingProduct.listingId,
+};
+
+/** Every listing on the board with its products, newest activity first. */
+export async function boardListings(db: Db): Promise<BoardListing[]> {
+  const rows = await db.select().from(onboardingListing).orderBy(desc(onboardingListing.updatedAt));
+  const members = await db
+    .select(memberCols)
+    .from(onboardingProduct)
+    .where(isNotNull(onboardingProduct.listingId))
+    .orderBy(asc(onboardingProduct.partNumber));
+  const byListing = new Map<number, BoardMember[]>();
+  for (const { listingId, ...m } of members) {
+    const arr = byListing.get(listingId!) ?? [];
+    arr.push(m);
+    byListing.set(listingId!, arr);
+  }
+  return rows.map((r) => toBoard(r, byListing.get(r.id) ?? []));
+}
+
+export async function boardListing(db: Db, id: number): Promise<BoardListing | null> {
+  const [row] = await db.select().from(onboardingListing).where(eq(onboardingListing.id, id));
+  if (!row) return null;
+  const members = await db
+    .select(memberCols)
+    .from(onboardingProduct)
+    .where(eq(onboardingProduct.listingId, id))
+    .orderBy(asc(onboardingProduct.partNumber));
+  return toBoard(
+    row,
+    members.map(({ listingId: _l, ...m }) => m),
+  );
+}
+
+/** Products on the list that are not being listed, with the reason. */
+export async function skippedProducts(db: Db) {
+  return db
+    .select({
+      salsifyId: onboardingProduct.salsifyId,
+      partNumber: onboardingProduct.partNumber,
+      skipReason: onboardingProduct.skipReason,
+      lastSeenAt: onboardingProduct.lastSeenAt,
+    })
+    .from(onboardingProduct)
+    .where(sql`${onboardingProduct.onList} and ${onboardingProduct.skipReason} is not null`)
+    .orderBy(asc(onboardingProduct.partNumber));
+}
+
+/**
+ * Values seen on the list's products, for the settings page: ship methods and JSP Category paths,
+ * with how many products use each.
+ */
+export async function onboardingVocabulary(db: Db) {
+  const rows = await db
+    .select({ raw: salsifyProduct.raw })
+    .from(onboardingProduct)
+    .innerJoin(salsifyProduct, eq(salsifyProduct.salsifyId, onboardingProduct.salsifyId))
+    .where(eq(onboardingProduct.onList, true));
+  const shipMethods = new Map<string, number>();
+  const jspCategories = new Map<string, number>();
+  for (const { raw } of rows) {
+    const r = raw as Raw;
+    const m = shipMethodFor(r);
+    if (m) shipMethods.set(m, (shipMethods.get(m) ?? 0) + 1);
+    if (!list(r, F.ebayCategoryNumber).length)
+      for (const c of list(r, F.jspCategory)) jspCategories.set(c, (jspCategories.get(c) ?? 0) + 1);
+  }
+  const sorted = (m: Map<string, number>) =>
+    [...m]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([value, count]) => ({ value, count }));
+  return {
+    shipMethods: sorted(shipMethods),
+    jspCategoriesWithoutEbayCategory: sorted(jspCategories),
+  };
+}

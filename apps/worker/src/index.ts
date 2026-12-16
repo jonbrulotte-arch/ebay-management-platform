@@ -1,5 +1,6 @@
 /** Long-running worker: pg-boss queues + cron schedules (stored in Postgres, no Redis). */
 import { PgBoss } from 'pg-boss';
+import { ensureDefaultRoles } from '@emp/auth';
 import { runMigrations } from '@emp/db/migrate';
 import { createContext } from './context';
 import { syncEbayListings } from './jobs/syncEbayListings';
@@ -28,6 +29,7 @@ export const JOBS = {
 
 const ctx = createContext();
 await runMigrations(ctx.env.DATABASE_URL);
+await ensureDefaultRoles(ctx.db); // also grants permissions added by this release
 
 const boss = new PgBoss(ctx.env.DATABASE_URL);
 boss.on('error', (err) => log('error', 'pg-boss error', { err: String(err) }));

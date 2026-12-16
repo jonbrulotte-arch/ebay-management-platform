@@ -9,8 +9,11 @@ export const PERMISSIONS = {
   'payouts.send': 'Email payout reports now and check eBay for new payouts',
   'payouts.settings': 'Change payout report recipients and how long payouts are kept',
   'ebay.connect': 'Connect or reconnect the eBay account',
-  'listings.publish': 'Publish listings to eBay (Phase 2)',
-  'salsify.writeback': 'Write eBay data back to Salsify (Phase 2)',
+  'onboarding.view': 'View the onboarding board (new listings from Salsify)',
+  'listings.publish': 'Check, edit, group and publish new listings on the onboarding board',
+  'salsify.writeback': 'Write eBay IDs back to Salsify (needed to publish)',
+  'onboarding.settings':
+    'Change onboarding settings: policies, categories, description, auto-publish',
   'users.manage': 'Invite, change and disable users',
   'roles.manage': 'Create and edit roles',
   'backups.manage': 'Create, download, verify and restore backups',
@@ -42,15 +45,17 @@ export const DEFAULT_ROLES: { name: string; description: string; permissions: Pe
       'payouts.send',
       'payouts.settings',
       'ebay.connect',
+      'onboarding.view',
       'listings.publish',
       'salsify.writeback',
+      'onboarding.settings',
       'audit.view',
     ],
   },
   {
     name: 'Viewer',
-    description: 'Read-only: dashboard and payout reports',
-    permissions: ['dashboard.view', 'payouts.view'],
+    description: 'Read-only: dashboard, payout reports and the onboarding board',
+    permissions: ['dashboard.view', 'payouts.view', 'onboarding.view'],
   },
 ];
 

@@ -120,6 +120,8 @@ export function displayBrand(raw: Raw, settings: OnboardingSettings): string | n
 }
 
 /** "{Brand} {name} {Part Number}", shortening the name at a word break to fit 80 characters. */
+const DANGLING = /(?:[\s,;:\-–(&/]+|\s+(?:and|with|for|or|in|of|to|the|a|an|&))+$/i;
+
 export function composeTitle(
   brand: string | null,
   name: string,
@@ -132,7 +134,12 @@ export function composeTitle(
   if (body.length > room) {
     body = body.slice(0, room + 1);
     const cut = body.lastIndexOf(' ');
-    body = (cut > 0 ? body.slice(0, cut) : body.slice(0, room)).replace(/[\s,;:\-–(]+$/, '');
+    body = cut > 0 ? body.slice(0, cut) : body.slice(0, room);
+    // Don't end on a connecting word or punctuation ("…Handle and").
+    for (let prev = ''; prev !== body;) {
+      prev = body;
+      body = body.replace(DANGLING, '');
+    }
   }
   return `${head}${body}${tail}`.trim();
 }
@@ -533,9 +540,12 @@ export function mapVariation(
   }));
 
   // Main pictures: each product's first picture, then the rest of the first product's.
-  const perProduct = raws.map(picturesFor);
+  const picturesPerProduct = raws.map(picturesFor);
   const pictureUrls = [
-    ...new Set([...perProduct.map((p) => p[0]).filter((u): u is string => !!u), ...perProduct[0]!]),
+    ...new Set([
+      ...picturesPerProduct.map((p) => p[0]).filter((u): u is string => !!u),
+      ...picturesPerProduct[0]!,
+    ]),
   ];
   const pictureAxis = axes.includes(OF.color) ? OF.color : null;
   const pictures = pictureAxis
@@ -546,11 +556,18 @@ export function mapVariation(
             .find((a) => a.name === pictureAxis)!
             .values.map((v) => [
               v,
-              perProduct[items.findIndex((i) => i.specifics[pictureAxis] === v)] ?? [],
+              picturesPerProduct[items.findIndex((i) => i.specifics[pictureAxis] === v)] ?? [],
             ]),
         ),
       }
     : undefined;
+
+  // Item specifics that differ between the products (e.g. Size when Glove Size is the axis) are
+  // per-variation facts; eBay rejects them at listing level.
+  const perProduct = raws.map((r) => baseSpecifics(r, ctx.settings));
+  const varying = [...new Set(perProduct.flatMap((s) => Object.keys(s)))].filter(
+    (name) => new Set(perProduct.map((s) => JSON.stringify(s[name] ?? null))).size > 1,
+  );
 
   const draft: ListingDraft = {
     sku: null,
@@ -560,7 +577,7 @@ export function mapVariation(
     conditionId: 1000,
     currency: 'USD',
     pictureUrls: pictureUrls.slice(0, EBAY_LIMITS.pictures),
-    itemSpecifics: specificsFor(first, ctx, overrides, [...axes, 'MPN'], problems),
+    itemSpecifics: specificsFor(first, ctx, overrides, [...axes, ...varying, 'MPN'], problems),
     sellerProfiles: c.sellerProfiles,
     location: c.location,
     variations: { axes: axisValues, items, pictures },

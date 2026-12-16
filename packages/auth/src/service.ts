@@ -7,10 +7,11 @@
  * from the role on every request: a role change takes effect on the next page load.
  */
 import { and, asc, count, eq, gt, isNull, lt, ne, or, sql } from 'drizzle-orm';
-import { appRole, appUser, auditEvent, userSession, userToken, type Db } from '@emp/db';
+import { appRole, appSetting, appUser, auditEvent, userSession, userToken, type Db } from '@emp/db';
 import { hashPassword, hashToken, newToken, passwordProblem, verifyPassword } from './crypto';
 import {
   ADMIN_ROLE,
+  ALL_PERMISSIONS,
   DEFAULT_ROLES,
   effectivePermissions,
   isPermission,
@@ -62,9 +63,30 @@ export async function audit(
 // Roles
 
 /** Create the built-in roles if they are missing (idempotent; run at startup). */
+/** Permissions that existed before the platform started recording which ones roles have seen. */
+const BASELINE_PERMISSIONS = [
+  'dashboard.view',
+  'payouts.view',
+  'payouts.send',
+  'payouts.settings',
+  'ebay.connect',
+  'listings.publish',
+  'salsify.writeback',
+  'users.manage',
+  'roles.manage',
+  'backups.manage',
+  'audit.view',
+];
+const KNOWN_PERMISSIONS_KEY = 'roles.known-permissions';
+
+/**
+ * Create the built-in roles if missing. When a release adds a permission, give it to the built-in
+ * roles whose defaults include it, once; a permission an admin later removes stays removed.
+ */
 export async function ensureDefaultRoles(db: Db): Promise<void> {
+  const created = new Set<string>();
   for (const r of DEFAULT_ROLES) {
-    await db
+    const rows = await db
       .insert(appRole)
       .values({
         name: r.name,
@@ -72,8 +94,41 @@ export async function ensureDefaultRoles(db: Db): Promise<void> {
         permissions: r.permissions,
         system: true,
       })
-      .onConflictDoNothing({ target: appRole.name });
+      .onConflictDoNothing({ target: appRole.name })
+      .returning({ id: appRole.id });
+    if (rows.length) created.add(r.name);
   }
+  const [row] = await db.select().from(appSetting).where(eq(appSetting.key, KNOWN_PERMISSIONS_KEY));
+  const known = new Set<string>(
+    Array.isArray(row?.value)
+      ? (row.value as string[])
+      : created.size === DEFAULT_ROLES.length
+        ? ALL_PERMISSIONS
+        : BASELINE_PERMISSIONS,
+  );
+  const added = ALL_PERMISSIONS.filter((p) => !known.has(p));
+  if (!added.length && row) return;
+  for (const r of DEFAULT_ROLES) {
+    if (r.name === ADMIN_ROLE || created.has(r.name)) continue;
+    const grant = added.filter((p) => r.permissions.includes(p));
+    if (!grant.length) continue;
+    const [existing] = await db
+      .select()
+      .from(appRole)
+      .where(and(eq(appRole.name, r.name), eq(appRole.system, true)));
+    if (!existing) continue;
+    await db
+      .update(appRole)
+      .set({ permissions: [...new Set([...existing.permissions, ...grant])] })
+      .where(eq(appRole.id, existing.id));
+  }
+  await db
+    .insert(appSetting)
+    .values({ key: KNOWN_PERMISSIONS_KEY, value: ALL_PERMISSIONS })
+    .onConflictDoUpdate({
+      target: appSetting.key,
+      set: { value: ALL_PERMISSIONS, updatedAt: new Date() },
+    });
 }
 
 export async function listRoles(db: Db) {

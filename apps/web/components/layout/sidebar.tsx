@@ -9,6 +9,7 @@ import {
   DatabaseBackup,
   LayoutDashboard,
   LogOut,
+  PackagePlus,
   ReceiptText,
   ScrollText,
   Settings,
@@ -23,6 +24,7 @@ type NavItem = { href: string; label: string; icon: React.ElementType; permissio
 
 const navItems: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, permission: 'dashboard.view' },
+  { href: '/onboarding', label: 'Onboarding', icon: PackagePlus, permission: 'onboarding.view' },
   { href: '/payouts', label: 'Payouts', icon: ReceiptText, permission: 'payouts.view' },
 ];
 

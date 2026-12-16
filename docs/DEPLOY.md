@@ -391,8 +391,11 @@ alias emp='docker compose -f /home/jsadmin/jsproducts/ebay-platform/deploy/docke
   | Role    | Can                                                                                                       |
   | ------- | --------------------------------------------------------------------------------------------------------- |
   | Admin   | Everything, including users, roles, backups and restores. Always has every permission, including new ones |
-  | Manager | Day-to-day work: dashboard, payouts (view, email, settings), connect eBay, audit log                      |
-  | Viewer  | Dashboard and the payout log (view and download CSVs)                                                     |
+  | Manager | Day-to-day work: dashboard, payouts, connect eBay, onboarding (publish and settings), audit log           |
+  | Viewer  | Dashboard, the payout log (view and download CSVs) and the onboarding board (read-only)                   |
+
+  When an update adds a permission, the built-in Manager and Viewer roles get it once if their
+  defaults include it. If you removed it afterwards, it stays removed.
 
   You can add your own roles. Nobody can grant a permission they don't have, and the last active
   Admin can't be demoted or disabled.
@@ -409,6 +412,52 @@ alias emp='docker compose -f /home/jsadmin/jsproducts/ebay-platform/deploy/docke
   ```
 
   `users.ts unlock --email …` clears a lock, and `users.ts list` lists accounts.
+
+### Onboarding (Salsify → eBay)
+
+Products on the Salsify onboarding smart list (`SALSIFY_ONBOARDING_LIST_ID`) appear on the
+**Onboarding** page. The worker re-reads the list every 15 minutes; **Check list now** does it at once.
+
+1. **Settings first** (Onboarding → Settings, `onboarding.settings` permission): the item location
+   ZIP code, return and payment policies, a shipping policy per Salsify ship method (or a
+   default), and an eBay category for each JSP Category that products need. Only about 3% of list
+   products have an `eBay Category Number` in Salsify, so the JSP Category map does most of the
+   work. Business policies are read from eBay. If that fails, reconnect eBay.
+2. **Each product gets its own listing by default.** To sell several products as one listing with
+   variations, use **Group into one listing** for a Salsify family, or tick listings and use
+   **Group ticked listings**. Ticked products can come from different Salsify parents. Variation
+   axes are detected from Color, Glove Size, Apparel Size and Size. Missing values can be filled in
+   on the listing page. **Split into separate listings** undoes it.
+3. A listing is **Ready** when it passes every check:
+   - **Price:** `eBay Price` with `eBay: Price Ready` = Yes.
+   - **Stock:** `Available Inventory` above 0.
+   - **Basics:** pictures, category, policies.
+   - **Item specifics:** all that eBay requires for the category.
+   - **Not already live:** the SKU is not on eBay yet.
+
+   Otherwise it **Needs attention**, and each problem names the field to fix. Fix it in Salsify (picked up on the next check), in settings, or on the listing page. Discontinued and Customer Restricted products, and products that already have an eBay ID, are listed under **Skipped**.
+
+4. **Dry run with eBay** asks eBay to check the listing without creating it. **Publish to eBay**
+   creates it (`listings.publish` and `salsify.writeback` permissions). It then writes back to
+   Salsify and reads each value back to confirm it saved:
+   - `eBay ID`
+   - `eBay Item Title`
+   - `eBay Status` = Active
+   - `eBay URL`
+   - `eBay Launch Date`
+
+   A failed write-back is retried every 15 minutes.
+
+5. **Quantity** comes from `Available Inventory` and is sent only when the listing is created. The
+   platform never changes quantity afterwards; the inventory feed owns it.
+6. **Auto-publish** (Onboarding → Settings) publishes Ready listings without a click, up to the set
+   number per run. Listings put **On hold** are never auto-published.
+
+Suggested rollout: dry-run about 20 listings, publish 5 by hand and check them on eBay, then 50,
+then turn on auto-publish. Every check, edit, publish and write-back is in the audit log.
+
+The listing description comes from the template in Onboarding → Settings. The current one is a
+plain placeholder until the store's own Salsify description blocks are converted into it.
 
 ### Backups and restore
 
@@ -470,6 +519,8 @@ Keep a copy of `deploy/.env` and `deploy/.env.cloudflare` in your password manag
 | Test email: "AADSTS7000215: Invalid client secret"            | `MS_GRAPH_CLIENT_SECRET` must be the secret's **Value**, not its Secret ID, and must not be expired.                                                                                                                          |
 | Test email: "ErrorAccessDenied" / HTTP 403                    | Admin consent for Mail.Send is missing (§9a step 4), or an application access policy doesn't include `MAIL_FROM`.                                                                                                             |
 | Test email: "ErrorInvalidUser" / HTTP 404                     | `MAIL_FROM` isn't a mailbox in your Microsoft 365 organization.                                                                                                                                                               |
+| Onboarding: "eBay rejected this listing"                      | The eBay message names the problem, usually a required item specific or a category that isn't a leaf. Fix it, then **Check again**. The retry cannot create a duplicate listing.                                              |
+| Onboarding: "Salsify update pending"                          | The eBay listing exists but the Salsify write-back failed (shown on the listing). It retries every 15 minutes; check that the Salsify API user can edit the eBay properties (`docs/SETUP.md` §2).                             |
 | Port 8022 already in use                                      | `sudo ss -ltnp 'sport = :8022'`                                                                                                                                                                                               |
 
 ---

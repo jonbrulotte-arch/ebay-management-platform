@@ -59,8 +59,9 @@ export function parseTemplate(src: string): Node[] {
       top().children.push({ t: 'var', name: rest, raw: false });
     }
   }
-  if (stack.length > 1)
-    throw new TemplateError(`{{#${stack[stack.length - 1]!.node!.t}}} is not closed`);
+  const open = stack[stack.length - 1]!.node;
+  if (open && (open.t === 'if' || open.t === 'each'))
+    throw new TemplateError(`{{#${open.t} ${open.name}}} is not closed`);
   if (last < src.length) root.push({ t: 'text', v: src.slice(last) });
   return root;
 }

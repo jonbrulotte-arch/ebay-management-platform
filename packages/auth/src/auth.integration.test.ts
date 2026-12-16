@@ -1,7 +1,7 @@
 /** Users, roles and sessions against a real Postgres (set TEST_DATABASE_URL; skipped otherwise). */
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { appRole, appUser, auditEvent, createDb, type Db } from '@emp/db';
+import { appRole, appSetting, appUser, auditEvent, createDb, type Db } from '@emp/db';
 import { freshTestDatabase } from '@emp/db/testing';
 import {
   AuthError,
@@ -200,5 +200,30 @@ describe.skipIf(!base)('auth (integration)', () => {
       ]),
     );
     expect(rows.find((r) => r.action === 'role.created')!.userId).toBe(adminId);
+  });
+
+  it('gives permissions added by a release to the built-in roles once', async () => {
+    const manager = async () =>
+      (await db.select().from(appRole).where(eq(appRole.name, 'Manager')))[0]!.permissions;
+    // A database from before onboarding: no record of known permissions, Manager without them.
+    await db.delete(appSetting).where(eq(appSetting.key, 'roles.known-permissions'));
+    await db
+      .update(appRole)
+      .set({ permissions: ['dashboard.view', 'payouts.view'] })
+      .where(eq(appRole.name, 'Manager'));
+    await ensureDefaultRoles(db);
+    expect(await manager()).toEqual(
+      expect.arrayContaining(['onboarding.view', 'onboarding.settings']),
+    );
+    // Permissions that already existed stay as the admin left them.
+    expect(await manager()).not.toContain('payouts.send');
+    expect(await manager()).not.toContain('listings.publish');
+    // An admin removes one; it is not added back.
+    await db
+      .update(appRole)
+      .set({ permissions: ['dashboard.view'] })
+      .where(eq(appRole.name, 'Manager'));
+    await ensureDefaultRoles(db);
+    expect(await manager()).toEqual(['dashboard.view']);
   });
 });

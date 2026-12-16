@@ -244,6 +244,16 @@ Built on the starter design system (`docs/design-system.md`):
 - Salsify write-back (`eBay Item Title`, `eBay ID`, `eBay Status`) with verification.
 - Onboarding status board and alerts.
 - **Rollout:** dry-run 20 products → publish 5 → publish 50 → turn on auto-publish.
+- **Status (Dec 2026):** built and tested against Postgres with mocked eBay and Salsify.
+  - Onboarding board, listing page with preview and dry run, and onboarding settings.
+  - The worker reads the smart list every 15 minutes (`=list:'<id>'` filter).
+  - Each product is its own listing by default. Products can be grouped into one variation listing, including across Salsify parents (some live listings already span two parents, e.g. FROGSA-05 and FROGSA-70).
+  - eBay's `UUID` makes a retried publish safe.
+  - Approve-then-auto: auto-publish is a setting and is off by default.
+  - Remaining:
+    - Business policies, ZIP code and the JSP Category → eBay category map in settings.
+    - The store's own description HTML, still to be converted into the template.
+    - The rollout above, on the live account.
 - **Exit criteria:** smart-list products go live and are written back with no manual steps; 95% or more pass validation on the first try.
 
 ### Phase 3: Visibility & Listing Health (weeks 8–11)

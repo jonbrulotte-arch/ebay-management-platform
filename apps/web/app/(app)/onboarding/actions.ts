@@ -1,0 +1,233 @@
+'use server';
+
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { redirect } from 'next/navigation';
+import { audit } from '@emp/auth';
+import { onboardingListing, onboardingProduct } from '@emp/db';
+import {
+  EDITABLE_STATES,
+  groupProducts,
+  mapAll,
+  mapListing,
+  pickupFromList,
+  publishListing,
+  resetFailed,
+  setHeld,
+  setOverrides,
+  ungroupListing,
+  verifyListing,
+  writeBack,
+  type ListingOverrides,
+} from '@emp/onboarding';
+import { back, errorMessage, isNextSignal } from '@/lib/actions';
+import { assertPermission } from '@/lib/auth';
+import { db, onboardingDeps } from '@/lib/server';
+import { parseAxisValues, parseSpecifics } from './parse';
+
+const BOARD = '/onboarding';
+const listingPath = (id: number) => `${BOARD}/${id}`;
+
+function listingId(form: FormData): number {
+  const id = Number(form.get('id'));
+  if (!Number.isInteger(id) || id <= 0) throw new Error('Missing listing');
+  return id;
+}
+
+/** Run an action and return to `path` with its result (or the error). */
+async function run(path: string, fn: () => Promise<string>): Promise<never> {
+  let message: string;
+  try {
+    message = await fn();
+  } catch (err) {
+    if (isNextSignal(err)) throw err;
+    back(path, 'error', errorMessage(err));
+  }
+  back(path, 'ok', message);
+}
+
+/** Read the Salsify list now and re-check every listing (the worker also does this every 15 minutes). */
+export async function refreshBoard() {
+  await run(BOARD, async () => {
+    const user = await assertPermission('listings.publish');
+    const deps = onboardingDeps();
+    const r = await pickupFromList(deps);
+    const mapped = await mapAll(deps);
+    await audit(db(), { userId: user.id, action: 'onboarding.refresh', details: { ...r, mapped } });
+    return `${r.onList} products on the list; ${r.newListings} new, ${r.skipped} skipped, ${mapped} listings checked.`;
+  });
+}
+
+export async function groupSelected(form: FormData) {
+  let id = 0;
+  try {
+    const user = await assertPermission('listings.publish');
+    const ids = form.getAll('product').map(String);
+    id = await groupProducts(db(), ids);
+    await mapListing(onboardingDeps(), id);
+    await audit(db(), {
+      userId: user.id,
+      action: 'onboarding.group',
+      target: `listing:${id}`,
+      details: { products: ids },
+    });
+  } catch (err) {
+    if (isNextSignal(err)) throw err;
+    back(BOARD, 'error', errorMessage(err));
+  }
+  redirect(listingPath(id));
+}
+
+/** Group every listable product of a Salsify family that is not yet on eBay. */
+export async function groupFamily(form: FormData) {
+  const familyKey = String(form.get('family') ?? '');
+  let id = 0;
+  try {
+    const user = await assertPermission('listings.publish');
+    const products = await db()
+      .select({ id: onboardingProduct.salsifyId })
+      .from(onboardingProduct)
+      .innerJoin(onboardingListing, eq(onboardingListing.id, onboardingProduct.listingId))
+      .where(
+        and(
+          eq(onboardingProduct.familyKey, familyKey),
+          eq(onboardingProduct.onList, true),
+          isNull(onboardingProduct.skipReason),
+          eq(onboardingListing.kind, 'single'),
+          inArray(onboardingListing.state, EDITABLE_STATES),
+        ),
+      );
+    id = await groupProducts(
+      db(),
+      products.map((p) => p.id),
+    );
+    await mapListing(onboardingDeps(), id);
+    await audit(db(), {
+      userId: user.id,
+      action: 'onboarding.group',
+      target: `listing:${id}`,
+      details: { family: familyKey, products: products.map((p) => p.id) },
+    });
+  } catch (err) {
+    if (isNextSignal(err)) throw err;
+    back(BOARD, 'error', errorMessage(err));
+  }
+  redirect(listingPath(id));
+}
+
+export async function ungroup(form: FormData) {
+  await run(BOARD, async () => {
+    const user = await assertPermission('listings.publish');
+    const id = listingId(form);
+    const created = await ungroupListing(db(), id);
+    const deps = onboardingDeps();
+    for (const c of created) await mapListing(deps, c);
+    await audit(db(), {
+      userId: user.id,
+      action: 'onboarding.ungroup',
+      target: `listing:${id}`,
+      details: { listings: created },
+    });
+    return `Split into ${created.length} separate listings.`;
+  });
+}
+
+export async function saveOverrides(form: FormData) {
+  const id = listingId(form);
+  await run(listingPath(id), async () => {
+    const user = await assertPermission('listings.publish');
+    const categoryId = String(form.get('categoryId') ?? '').trim();
+    if (categoryId && !/^\d+$/.test(categoryId))
+      throw new Error('The eBay category is a number, e.g. 179466.');
+    const overrides: ListingOverrides = {};
+    const title = String(form.get('title') ?? '').trim();
+    if (title) overrides.title = title;
+    if (categoryId) overrides.categoryId = categoryId;
+    const specifics = parseSpecifics(String(form.get('itemSpecifics') ?? ''));
+    if (Object.keys(specifics).length) overrides.itemSpecifics = specifics;
+    const axes = String(form.get('axes') ?? '')
+      .split(',')
+      .map((a) => a.trim())
+      .filter(Boolean);
+    if (axes.length) overrides.axes = axes;
+    const axisValues = parseAxisValues(String(form.get('axisValues') ?? ''));
+    if (Object.keys(axisValues).length) overrides.axisValues = axisValues;
+    await setOverrides(db(), id, overrides);
+    const mapped = await mapListing(onboardingDeps(), id);
+    await audit(db(), {
+      userId: user.id,
+      action: 'onboarding.edit',
+      target: `listing:${id}`,
+      details: overrides,
+    });
+    const errors = mapped?.problems.filter((p) => p.severity === 'error').length ?? 0;
+    return errors ? `Saved. ${errors} problem(s) left to fix.` : 'Saved. The listing is ready.';
+  });
+}
+
+export async function dryRun(form: FormData) {
+  const id = listingId(form);
+  await run(listingPath(id), async () => {
+    const user = await assertPermission('listings.publish');
+    const r = await verifyListing(onboardingDeps(), id, user.id);
+    if (!r.ok) throw new Error(`eBay would not accept this listing: ${r.errors.join('; ')}`);
+    const fees = Object.entries(r.fees)
+      .map(([k, v]) => `${k} $${v.toFixed(2)}`)
+      .join(', ');
+    return `eBay would accept this listing${fees ? ` (fees: ${fees})` : ' with no listing fees'}.`;
+  });
+}
+
+export async function publish(form: FormData) {
+  const id = listingId(form);
+  await run(listingPath(id), async () => {
+    const user = await assertPermission('listings.publish');
+    await assertPermission('salsify.writeback');
+    const r = await publishListing(onboardingDeps(), id, user.id);
+    if (!r.ok) throw new Error(r.error ?? 'Publishing failed');
+    return r.writtenBack
+      ? `Published as eBay item ${r.itemId} and written back to Salsify.`
+      : `Published as eBay item ${r.itemId}. Writing back to Salsify failed; it is retried every 15 minutes.`;
+  });
+}
+
+export async function retryWriteBack(form: FormData) {
+  const id = listingId(form);
+  await run(listingPath(id), async () => {
+    const user = await assertPermission('salsify.writeback');
+    const ok = await writeBack(onboardingDeps(), id);
+    await audit(db(), {
+      userId: user.id,
+      action: 'onboarding.writeback_retry',
+      target: `listing:${id}`,
+    });
+    if (!ok) throw new Error('Salsify write-back failed again; see the error below.');
+    return 'Written back to Salsify.';
+  });
+}
+
+export async function hold(form: FormData) {
+  const id = listingId(form);
+  const held = form.get('held') === '1';
+  await run(listingPath(id), async () => {
+    const user = await assertPermission('listings.publish');
+    await setHeld(db(), id, held);
+    if (!held) await mapListing(onboardingDeps(), id);
+    await audit(db(), {
+      userId: user.id,
+      action: held ? 'onboarding.hold' : 'onboarding.release',
+      target: `listing:${id}`,
+    });
+    return held ? 'On hold: it will not be published until released.' : 'Released.';
+  });
+}
+
+export async function retry(form: FormData) {
+  const id = listingId(form);
+  await run(listingPath(id), async () => {
+    const user = await assertPermission('listings.publish');
+    await resetFailed(db(), id);
+    await mapListing(onboardingDeps(), id);
+    await audit(db(), { userId: user.id, action: 'onboarding.retry', target: `listing:${id}` });
+    return 'Checked again. Publish when it is ready.';
+  });
+}

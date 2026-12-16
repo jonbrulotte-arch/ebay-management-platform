@@ -171,6 +171,14 @@ describe('titles', () => {
     expect(t.startsWith('Steelman Heavy Duty')).toBe(true);
     expect(t.endsWith(' 4000-CB')).toBe(true);
   });
+  it('does not end on a connecting word', () => {
+    const t = composeTitle(
+      'Steelman',
+      'Extra Long Reach Magnetic Pickup Tool with Telescoping Handle and LED Light for Engine Bays',
+      '97201',
+    );
+    expect(t).toBe('Steelman Extra Long Reach Magnetic Pickup Tool with Telescoping Handle 97201');
+  });
   it('does not repeat the brand or part number', () => {
     expect(composeTitle('Steelman', 'Steelman Crayons 00063', '00063')).toBe(
       'Steelman Crayons 00063',
@@ -261,6 +269,8 @@ describe('variation listings', () => {
       'https://images.salsify.com/F-70-008.jpg',
     ]);
     expect(draft.itemSpecifics.Color).toBeUndefined();
+    expect(draft.itemSpecifics.Size).toBeUndefined(); // differs between products
+    expect(draft.itemSpecifics.Material).toEqual(['Wax']); // the same for all
     expect(draft.itemSpecifics.MPN).toBeUndefined();
   });
 

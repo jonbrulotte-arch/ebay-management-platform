@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { formatAxisValues, formatSpecifics, parseAxisValues, parseSpecifics } from './parse';
+import { NONE, parseSettingsForm } from './settings/parse';
+
+describe('board field parsers', () => {
+  it('parses item specifics, including removals', () => {
+    const s = parseSpecifics('Type: Crayon\nFeatures: Waterproof; Lead-free\nColor:\nnot a pair');
+    expect(s).toEqual({ Type: ['Crayon'], Features: ['Waterproof', 'Lead-free'], Color: [] });
+    expect(parseSpecifics(formatSpecifics({ Type: ['Crayon'] }))).toEqual({ Type: ['Crayon'] });
+  });
+
+  it('parses per-SKU variation values', () => {
+    const v = parseAxisValues('FROGSA-70-008: Color=Tan, Glove Size=Small\nX: nothing');
+    expect(v).toEqual({ 'FROGSA-70-008': { Color: 'Tan', 'Glove Size': 'Small' } });
+    expect(parseAxisValues(formatAxisValues(v))).toEqual(v);
+  });
+});
+
+describe('onboarding settings form', () => {
+  const form = (entries: [string, string][]) => {
+    const f = new FormData();
+    for (const [k, v] of entries) f.append(k, v);
+    return f;
+  };
+  const base: [string, string][] = [
+    ['autoPublishPerRun', '25'],
+    ['postalCode', '53186'],
+    ['returnPolicyId', '111'],
+    ['paymentPolicyId', NONE],
+  ];
+
+  it('reads policies, ship-method and category maps', () => {
+    const r = parseSettingsForm(
+      form([
+        ...base,
+        ['autoPublish', 'on'],
+        ['ship:UPS Ground', '222'],
+        ['ship:Freight', NONE],
+        ['cat:Hand Tools|Pliers', '42'],
+        ['cat:Unmapped', ''],
+        ['moreCategories', 'Automotive Tools|Tire Shop = 179466'],
+        ['brandNames', 'STEELMAN = Steelman'],
+      ]),
+    );
+    expect(r).toMatchObject({
+      settings: {
+        autoPublish: true,
+        returnPolicyId: '111',
+        paymentPolicyId: '',
+        shippingPolicyByShipMethod: { 'UPS Ground': '222' },
+        categoryByJspCategory: {
+          'Hand Tools|Pliers': '42',
+          'Automotive Tools|Tire Shop': '179466',
+        },
+        brandNames: { STEELMAN: 'Steelman' },
+      },
+    });
+  });
+
+  it('rejects bad values with a message', () => {
+    expect(parseSettingsForm(form([...base, ['cat:X', 'abc']]))).toEqual({
+      error: 'eBay category for X must be a number.',
+    });
+    expect(
+      parseSettingsForm(
+        form([
+          ['autoPublishPerRun', '25'],
+          ['postalCode', 'abc'],
+        ]),
+      ),
+    ).toHaveProperty('error');
+    expect(parseSettingsForm(form([['autoPublishPerRun', '0']]))).toHaveProperty('error');
+  });
+});

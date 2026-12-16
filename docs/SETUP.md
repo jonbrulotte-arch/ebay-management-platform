@@ -23,7 +23,7 @@ it makes stored eBay tokens unreadable, and you will have to reconnect eBay.
 ## 2. Salsify
 
 1. In Salsify, create an API token for a user who can read products and lists and edit the
-   `eBay ID`, `eBay Item Title` and `eBay Status` properties.
+   `eBay ID`, `eBay Item Title`, `eBay Status`, `eBay URL` and `eBay Launch Date` properties.
 2. Set `SALSIFY_ORG_ID` (the `s-…` ID in your Salsify URL) and `SALSIFY_API_TOKEN`.
 3. `SALSIFY_ONBOARDING_LIST_ID` is pre-filled with the onboarding smart list.
 

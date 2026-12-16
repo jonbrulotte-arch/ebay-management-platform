@@ -392,8 +392,9 @@ export async function mapListing(
     .map((r) => withInheritance(r, (pid) => raws.get(pid)));
   const overrides = (row.overrides ?? {}) as ListingOverrides;
 
-  const parents = new Set(m.map((x) => x.parentId));
-  const parent = parents.size === 1 && m[0]!.parentId ? raws.get(m[0]!.parentId) : undefined;
+  // Family name for a variation title: the shared Salsify parent, else the first product's parent.
+  const firstParent = m.find((x) => x.parentId)?.parentId;
+  const parent = firstParent ? raws.get(firstParent) : undefined;
   const familyName = parent ? text(parent, F.itemName) : null;
   const run = (aspects: CategoryAspect[] | null) =>
     row.kind === 'variation'
