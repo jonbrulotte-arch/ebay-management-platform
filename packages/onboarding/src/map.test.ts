@@ -622,4 +622,13 @@ describe('item location fallback', () => {
     expect(draft.location).toMatchObject({ postalCode: '89113', location: 'Las Vegas, NV' });
     expect(problems.filter((p) => p.field === 'location')).toEqual([]);
   });
+  it('uses the warehouse with the most stock when there is one, with or without a Settings ZIP', () => {
+    for (const postalCode of ['', '53186']) {
+      const { draft } = mapSingle(crayons, {
+        settings: { ...settings, postalCode },
+        shipFrom: { postalCode: '43125', location: 'Groveport, OH' },
+      });
+      expect(draft.location).toMatchObject({ postalCode: '43125', location: 'Groveport, OH' });
+    }
+  });
 });

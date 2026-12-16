@@ -207,21 +207,9 @@ export default async function OnboardingSettingsPage({
                 className="w-24"
               />
             </div>
-            <div className="grid max-w-xl grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="postalCode">Item location ZIP code</Label>
-                <Input id="postalCode" name="postalCode" defaultValue={settings.postalCode} />
-              </div>
-              <div>
-                <Label htmlFor="location" optional>
-                  City, state
-                </Label>
-                <Input id="location" name="location" defaultValue={settings.location} />
-              </div>
-            </div>
             <div className="max-w-xl">
-              <Label htmlFor="shipFromSites" optional>
-                Ship from the warehouse with the most stock
+              <Label htmlFor="shipFromSites">
+                Item location: the warehouse with the most stock
               </Label>
               <Textarea
                 id="shipFromSites"
@@ -233,12 +221,30 @@ export default async function OnboardingSettingsPage({
               />
               <p className="mt-1 text-xs text-gray-500">
                 One per line: inventory site number (0 for quantitysite0) = ZIP code, city, state.
-                Each listing ships from the warehouse with the most available stock (quantity minus
-                allocated); sites with the same ZIP code count as one warehouse. The ZIP code above
-                is used when no site has stock.{' '}
+                Each listing&apos;s item location is set to the warehouse with the most available
+                stock (quantity minus allocated) for its products; sites with the same ZIP code
+                count as one warehouse.{' '}
                 {inventoryReady
                   ? 'The inventory database is set up, so starting quantities are its free stock.'
-                  : 'The inventory database is not set up yet (MANGO_DB_HOST in .env): the ZIP code above and Salsify Available Inventory are used.'}
+                  : 'The inventory database is not set up yet (MANGO_DB_HOST in .env), so the fallback below and Salsify Available Inventory are used.'}
+              </p>
+            </div>
+            <div className="grid max-w-xl grid-cols-2 gap-4">
+              <div>
+                <Label htmlFor="postalCode" optional>
+                  Fallback ZIP code
+                </Label>
+                <Input id="postalCode" name="postalCode" defaultValue={settings.postalCode} />
+              </div>
+              <div>
+                <Label htmlFor="location" optional>
+                  Fallback city, state
+                </Label>
+                <Input id="location" name="location" defaultValue={settings.location} />
+              </div>
+              <p className="col-span-2 -mt-2 text-xs text-gray-500">
+                Only used when no warehouse above has stock for a listing (the listing then shows a
+                warning). Left empty, the first warehouse above is used.
               </p>
             </div>
           </CardContent>

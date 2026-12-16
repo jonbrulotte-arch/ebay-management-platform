@@ -136,7 +136,10 @@ export default async function OnboardingPage({
   const groupable = [...families].filter(([, ls]) => ls.length > 1);
 
   const missing = [
-    !settings.postalCode && 'item location postal code',
+    // The item location comes from the warehouse with the most stock; a fixed ZIP is a fallback.
+    !settings.postalCode &&
+      !Object.keys(settings.shipFromSites).length &&
+      'item location (a warehouse site or a ZIP code)',
     !settings.returnPolicyId && 'return policy',
     !settings.paymentPolicyId && 'payment policy',
     !settings.defaultShippingPolicyId &&

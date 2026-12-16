@@ -499,8 +499,10 @@ site's quantity minus its allocated quantity in `current_inventory` (`MANGO_DB_*
 `docs/SETUP.md` §2). Sites with the same ZIP code count as one warehouse, and for a variation
 listing the stock of its products is added up. The sites are in Onboarding → Settings, one per
 line as `site number = ZIP, City, ST`, and start as `0` and `1` = 89113 Las Vegas, NV and `3` =
-43125 Groveport, OH. The item location ZIP in Settings is used when no listed site has stock;
-the listing then shows a warning. Each listing page shows where it ships from.
+43125 Groveport, OH. The listing's eBay item location (ZIP code and city) is set to that
+warehouse. The fallback ZIP in Settings is optional: it is used only when no listed site has
+stock (the listing then shows a warning), and without it the first site is used. Each listing
+page shows where it ships from.
 
 **Filtering and bulk editing.** The board lists listings by SKU, in ascending order. Above the
 table you can filter by **eBay category** and by **JSP Category**. A JSP Category also matches
