@@ -3,7 +3,13 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { loadEnv } from '@emp/config';
-import { boardListing, categoryDetails, EDITABLE_STATES } from '@emp/onboarding';
+import {
+  boardListing,
+  cachedCategoryAspects,
+  categoryDetails,
+  EDITABLE_STATES,
+  getOnboardingSettings,
+} from '@emp/onboarding';
 import { CategoryPicker } from '@/components/category-picker';
 import { Alert, Label, SubmitButton } from '@/components/form';
 import { Page, Table, Td, Th, Tr } from '@/components/page';
@@ -14,6 +20,7 @@ import { can, requireUser } from '@/lib/auth';
 import { db } from '@/lib/server';
 import { dryRun, hold, publish, retry, retryWriteBack, saveOverrides, ungroup } from '../actions';
 import { formatAxisValues, formatSpecifics } from '../parse';
+import { ItemSpecificsFields } from './item-specifics';
 import { errorsOf, money, StateBadge, warningsOf } from '../state';
 
 export const metadata: Metadata = { title: 'Onboarding listing' };
@@ -52,8 +59,19 @@ export default async function ListingPage({
     l.overrides.categoryId ?? '',
   ]);
   const editable = EDITABLE_STATES.includes(l.state);
+  const listingCategory = l.draft?.categoryId ?? '';
+  const aspects = await cachedCategoryAspects(db(), listingCategory);
+  const categoryDefaults =
+    (await getOnboardingSettings(db())).itemSpecificsByCategory[listingCategory] ?? {};
+  const aspectNames = new Set((aspects ?? []).map((a) => a.name));
+  const perVariation = l.draft?.variations?.axes.map((a) => a.name) ?? [];
+  // Overrides for names eBay doesn't list stay in the free-text box.
+  const otherOverrides = Object.fromEntries(
+    Object.entries(l.overrides.itemSpecifics ?? {}).filter(([k]) => !aspectNames.has(k)),
+  );
   const canPublish = can(user, 'listings.publish');
   const canWriteBack = can(user, 'salsify.writeback');
+  const canSetDefaults = can(user, 'onboarding.settings');
   const errors = errorsOf(l.problems);
   const warnings = warningsOf(l.problems);
   const d = l.draft;
@@ -363,15 +381,50 @@ export default async function ListingPage({
                 />
               </div>
               <div>
+                <h3 className="text-sm font-medium text-gray-900">Item specifics</h3>
+                <p className="mt-0.5 mb-3 text-xs text-gray-500">
+                  {aspects
+                    ? `eBay's item specifics for category ${listingCategory}. Type or pick a value; leave a field empty to keep the value shown under it.`
+                    : listingCategory
+                      ? "eBay's item specifics for this category appear here after the listing's next check."
+                      : 'Choose an eBay category first; its item specifics then appear here.'}
+                </p>
+                {aspects ? (
+                  <ItemSpecificsFields
+                    aspects={aspects}
+                    current={d?.itemSpecifics ?? {}}
+                    overrides={l.overrides.itemSpecifics ?? {}}
+                    categoryDefaults={categoryDefaults}
+                    problems={l.problems}
+                    perVariation={perVariation}
+                  />
+                ) : null}
+                {aspects && canSetDefaults ? (
+                  <label className="mt-3 flex items-start gap-2 text-sm text-gray-700">
+                    <input
+                      type="checkbox"
+                      name="categoryDefaults"
+                      className="mt-0.5 h-4 w-4 rounded border-gray-300"
+                    />
+                    <span>
+                      Also use the values entered above for every listing in category{' '}
+                      {listingCategory} that has no value from Salsify
+                    </span>
+                  </label>
+                ) : null}
+              </div>
+              <div>
                 <Label htmlFor="itemSpecifics" optional>
-                  Item specifics
+                  Other item specifics
                 </Label>
                 <Textarea
                   id="itemSpecifics"
                   name="itemSpecifics"
-                  rows={4}
+                  rows={3}
                   placeholder={'Type: Tire Marking Crayon\nNumber of Pieces: 12'}
-                  defaultValue={formatSpecifics(l.overrides.itemSpecifics)}
+                  defaultValue={formatSpecifics(
+                    aspects ? otherOverrides : l.overrides.itemSpecifics,
+                  )}
                 />
                 <p className="mt-1 text-xs text-gray-500">
                   One per line as Name: value. Separate several values with ;. &quot;Name:&quot;

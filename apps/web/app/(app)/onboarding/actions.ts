@@ -6,6 +6,7 @@ import { audit } from '@emp/auth';
 import { onboardingListing, onboardingProduct } from '@emp/db';
 import {
   EDITABLE_STATES,
+  getOnboardingSettings,
   groupProducts,
   invalidCategories,
   mapAll,
@@ -13,6 +14,7 @@ import {
   pickupFromList,
   publishListing,
   resetFailed,
+  saveOnboardingSettings,
   setHeld,
   setOverrides,
   ungroupListing,
@@ -132,6 +134,20 @@ export async function ungroup(form: FormData) {
   });
 }
 
+/** The item-specific fields on the listing page (spec:<name>); empty fields are left out. */
+function specificsFromFields(form: FormData): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [key, value] of form.entries()) {
+    if (!key.startsWith('spec:') || typeof value !== 'string') continue;
+    const values = value
+      .split(';')
+      .map((v) => v.trim())
+      .filter(Boolean);
+    if (values.length) out[key.slice(5)] = values;
+  }
+  return out;
+}
+
 export async function saveOverrides(form: FormData) {
   const id = listingId(form);
   await run(listingPath(id), async () => {
@@ -145,8 +161,34 @@ export async function saveOverrides(form: FormData) {
     const title = String(form.get('title') ?? '').trim();
     if (title) overrides.title = title;
     if (categoryId) overrides.categoryId = categoryId;
-    const specifics = parseSpecifics(String(form.get('itemSpecifics') ?? ''));
+    const fromFields = specificsFromFields(form);
+    const specifics = {
+      ...fromFields,
+      ...parseSpecifics(String(form.get('itemSpecifics') ?? '')),
+    };
     if (Object.keys(specifics).length) overrides.itemSpecifics = specifics;
+    let defaultsNote = '';
+    if (form.get('categoryDefaults') === 'on' && Object.keys(fromFields).length) {
+      await assertPermission('onboarding.settings');
+      const [row] = await db()
+        .select({ draft: onboardingListing.draft })
+        .from(onboardingListing)
+        .where(eq(onboardingListing.id, id));
+      const cat = categoryId || (row?.draft as { categoryId?: string } | null)?.categoryId;
+      if (!cat) throw new Error('Choose an eBay category before saving category defaults.');
+      const settings = await getOnboardingSettings(db());
+      const merged = { ...(settings.itemSpecificsByCategory[cat] ?? {}), ...fromFields };
+      await saveOnboardingSettings(db(), {
+        itemSpecificsByCategory: { ...settings.itemSpecificsByCategory, [cat]: merged },
+      });
+      await audit(db(), {
+        userId: user.id,
+        action: 'onboarding.category-specifics',
+        target: `ebay-category:${cat}`,
+        details: fromFields,
+      });
+      defaultsNote = ` Saved as defaults for category ${cat}; other listings pick them up on their next check.`;
+    }
     const axes = String(form.get('axes') ?? '')
       .split(',')
       .map((a) => a.trim())
@@ -163,7 +205,10 @@ export async function saveOverrides(form: FormData) {
       details: overrides,
     });
     const errors = mapped?.problems.filter((p) => p.severity === 'error').length ?? 0;
-    return errors ? `Saved. ${errors} problem(s) left to fix.` : 'Saved. The listing is ready.';
+    return (
+      (errors ? `Saved. ${errors} problem(s) left to fix.` : 'Saved. The listing is ready.') +
+      defaultsNote
+    );
   });
 }
 

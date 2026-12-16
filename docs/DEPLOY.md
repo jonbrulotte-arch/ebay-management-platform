@@ -447,6 +447,15 @@ Products on the Salsify onboarding smart list (`SALSIFY_ONBOARDING_LIST_ID`) app
 
    Otherwise it **Needs attention**, and each problem names the field to fix. Fix it in Salsify (picked up on the next check), in settings, or on the listing page. Discontinued and Customer Restricted products, and products that already have an eBay ID, are listed under **Skipped**.
 
+   **Item specifics.** Each listing page lists eBay's item specifics for the listing's category:
+   required ones first, then recommended, then the rest under **More item specifics**. Each one
+   shows the value it has now (from Salsify or a category default) and offers eBay's values to
+   pick from. Type a value and click **Save and check**. Tick **Also use the values entered above
+   for every listing in category …** (`onboarding.settings` permission) to save them as defaults
+   for that eBay category. Every listing in it then gets those values when Salsify has none, from
+   its next check. A value from Salsify always wins over a category default, and a value typed on a
+   listing page wins over both.
+
 4. **Dry run with eBay** asks eBay to check the listing without creating it. **Publish to eBay**
    creates it (`listings.publish` and `salsify.writeback` permissions). It then writes back to
    Salsify and reads each value back to confirm it saved:

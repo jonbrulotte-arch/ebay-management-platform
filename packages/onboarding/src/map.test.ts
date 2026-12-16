@@ -553,3 +553,55 @@ describe('starting quantity from the inventory database', () => {
     );
   });
 });
+
+describe('item specifics defaults per eBay category', () => {
+  const aspects: CategoryAspect[] = [
+    {
+      name: 'Type',
+      required: true,
+      recommended: false,
+      selectionOnly: false,
+      multiValued: false,
+      variationAllowed: false,
+      values: ['Tire Marker'],
+    },
+  ];
+  const withDefaults = {
+    ...settings,
+    itemSpecificsByCategory: { '179466': { Type: ['Tire Marker'], Material: ['Plastic'] } },
+  };
+  it('fills gaps from the category defaults; Salsify and the page still win', () => {
+    const { draft, problems } = mapSingle(crayons, { settings: withDefaults, aspects });
+    expect(draft.itemSpecifics.Type).toEqual(['Tire Marker']);
+    expect(draft.itemSpecifics.Material).toEqual(['Wax']); // Salsify value kept
+    expect(problems.filter((p) => p.field === 'itemSpecifics.Type')).toEqual([]);
+    const own = mapSingle(
+      crayons,
+      { settings: withDefaults, aspects },
+      { itemSpecifics: { Type: ['Crayon'] } },
+    );
+    expect(own.draft.itemSpecifics.Type).toEqual(['Crayon']);
+  });
+  it('only applies to its own category', () => {
+    const other = { ...withDefaults, categoryByJspCategory: { 'Automotive Tools': '42230' } };
+    const { problems } = mapSingle(crayons, { settings: other, aspects });
+    expect(problems).toContainEqual(expect.objectContaining({ field: 'itemSpecifics.Type' }));
+  });
+  it('keeps only well-formed defaults', () => {
+    expect(
+      normalizeOnboardingSettings({
+        itemSpecificsByCategory: { '1': { Type: ['A', ''] }, x: { Type: ['B'] }, '2': {} },
+      }).itemSpecificsByCategory,
+    ).toEqual({ '1': { Type: ['A'] } });
+  });
+});
+
+describe('item location fallback', () => {
+  it('uses the first warehouse site when Settings has no ZIP code', () => {
+    const { draft, problems } = mapSingle(crayons, {
+      settings: { ...settings, postalCode: '', location: '' },
+    });
+    expect(draft.location).toMatchObject({ postalCode: '89113', location: 'Las Vegas, NV' });
+    expect(problems.filter((p) => p.field === 'location')).toEqual([]);
+  });
+});

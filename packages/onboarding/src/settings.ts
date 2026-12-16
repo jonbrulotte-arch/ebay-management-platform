@@ -59,6 +59,11 @@ export interface OnboardingSettings {
    * fallback when inventory can't be read or no listed site has stock.
    */
   shipFromSites: Record<string, ShipFromSite>;
+  /**
+   * Item specifics to use for every listing in an eBay category, when Salsify has no value:
+   * eBay category number → item specific → values. Set from a listing page.
+   */
+  itemSpecificsByCategory: Record<string, Record<string, string[]>>;
   descriptionTemplate: string;
 }
 
@@ -79,6 +84,7 @@ export const DEFAULT_ONBOARDING_SETTINGS: OnboardingSettings = {
     '1': { postalCode: '89113', location: 'Las Vegas, NV' },
     '3': { postalCode: '43125', location: 'Groveport, OH' },
   },
+  itemSpecificsByCategory: {},
   descriptionTemplate: DEFAULT_DESCRIPTION_TEMPLATE,
 };
 
@@ -102,6 +108,23 @@ const sites = (v: unknown): Record<string, ShipFromSite> => {
       postalCode,
       location: typeof o.location === 'string' ? o.location.trim() : '',
     };
+  }
+  return out;
+};
+
+const specificsByCategory = (v: unknown): Record<string, Record<string, string[]>> => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+  const out: Record<string, Record<string, string[]>> = {};
+  for (const [cat, specs] of Object.entries(v as Record<string, unknown>)) {
+    if (!/^\d+$/.test(cat) || !specs || typeof specs !== 'object' || Array.isArray(specs)) continue;
+    const clean: Record<string, string[]> = {};
+    for (const [name, values] of Object.entries(specs as Record<string, unknown>)) {
+      const vals = (Array.isArray(values) ? values : [])
+        .filter((x): x is string => typeof x === 'string' && !!x.trim())
+        .map((x) => x.trim());
+      if (name.trim() && vals.length) clean[name.trim()] = vals;
+    }
+    if (Object.keys(clean).length) out[cat] = clean;
   }
   return out;
 };
@@ -130,6 +153,7 @@ export function normalizeOnboardingSettings(raw: unknown): OnboardingSettings {
     brandLogos: r.brandLogos === undefined ? { ...d.brandLogos } : strMap(r.brandLogos),
     shipFromSites:
       r.shipFromSites === undefined ? structuredClone(d.shipFromSites) : sites(r.shipFromSites),
+    itemSpecificsByCategory: specificsByCategory(r.itemSpecificsByCategory),
     // The placeholder shipped before the store's own template existed counts as unset.
     descriptionTemplate:
       typeof r.descriptionTemplate === 'string' &&

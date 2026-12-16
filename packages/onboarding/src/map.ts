@@ -291,6 +291,7 @@ function baseSpecifics(raw: Raw, settings: OnboardingSettings): Record<string, s
 function specificsFor(
   raw: Raw,
   ctx: MapContext,
+  categoryId: string,
   overrides: ListingOverrides,
   exclude: string[],
   problems: Problem[],
@@ -301,6 +302,10 @@ function specificsFor(
     const v = list(raw, aspect.name);
     if (v.length) specifics[aspect.name] = aspect.multiValued ? v : [v[0]!];
   }
+  for (const [name, values] of Object.entries(
+    ctx.settings.itemSpecificsByCategory[categoryId] ?? {},
+  ))
+    if (!specifics[name] && values.length) specifics[name] = [...values];
   for (const [name, values] of Object.entries(overrides.itemSpecifics ?? {})) {
     const clean = values.map((v) => v.trim()).filter(Boolean);
     if (clean.length) specifics[name] = clean;
@@ -435,6 +440,13 @@ function descriptionFor(
   }
 }
 
+/** The Settings item location, or the first warehouse site when Settings has no ZIP code. */
+function fallbackLocation(settings: OnboardingSettings): { postalCode: string; location: string } {
+  if (settings.postalCode) return { postalCode: settings.postalCode, location: settings.location };
+  const first = Object.values(settings.shipFromSites)[0];
+  return first ?? { postalCode: '', location: settings.location };
+}
+
 function common(raw: Raw, ctx: MapContext, overrides: ListingOverrides, problems: Problem[]) {
   const { settings } = ctx;
   const { categoryId, source } = categoryFor(raw, settings, overrides.categoryId);
@@ -464,9 +476,9 @@ function common(raw: Raw, ctx: MapContext, overrides: ListingOverrides, problems
       paymentProfileId: settings.paymentPolicyId,
     },
     location: {
-      postalCode: ctx.shipFrom?.postalCode ?? settings.postalCode,
+      postalCode: (ctx.shipFrom ?? fallbackLocation(settings)).postalCode,
       country: 'US',
-      location: (ctx.shipFrom ? ctx.shipFrom.location : settings.location) || undefined,
+      location: (ctx.shipFrom ?? fallbackLocation(settings)).location || undefined,
     },
   };
 }
@@ -513,7 +525,7 @@ export function mapSingle(
     price: priceFor(raw, '', problems),
     quantity,
     pictureUrls: pictureUrls.slice(0, EBAY_LIMITS.pictures),
-    itemSpecifics: specificsFor(raw, ctx, overrides, [], problems),
+    itemSpecifics: specificsFor(raw, ctx, c.categoryId, overrides, [], problems),
     upc: text(raw, F.upc),
     sellerProfiles: c.sellerProfiles,
     location: c.location,
@@ -703,7 +715,14 @@ export function mapVariation(
     conditionId: 1000,
     currency: 'USD',
     pictureUrls: pictureUrls.slice(0, EBAY_LIMITS.pictures),
-    itemSpecifics: specificsFor(first, ctx, overrides, [...axes, ...varying, 'MPN'], problems),
+    itemSpecifics: specificsFor(
+      first,
+      ctx,
+      c.categoryId,
+      overrides,
+      [...axes, ...varying, 'MPN'],
+      problems,
+    ),
     sellerProfiles: c.sellerProfiles,
     location: c.location,
     variations: { axes: axisValues, items, pictures },

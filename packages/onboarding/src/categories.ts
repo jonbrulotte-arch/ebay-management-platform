@@ -1,6 +1,6 @@
 import { and, asc, eq, ilike, inArray, sql } from 'drizzle-orm';
-import { ebayCategory, ebayListing, salsifyProduct, type Db } from '@emp/db';
-import type { EbayCategory } from '@emp/ebay';
+import { ebayCategory, ebayCategoryAspects, ebayListing, salsifyProduct, type Db } from '@emp/db';
+import type { CategoryAspect, EbayCategory } from '@emp/ebay';
 import { F } from '@emp/salsify';
 import { list, type Raw } from './map';
 
@@ -156,4 +156,20 @@ export async function categoriesUsedByJspCategory(db: Db): Promise<Map<string, U
         .map(([categoryId, listings]) => ({ categoryId, listings })),
     ]),
   );
+}
+
+/**
+ * eBay's item specifics for a category, as last fetched while checking a listing (cached for the
+ * pipeline), or null if no listing in the category has been checked yet.
+ */
+export async function cachedCategoryAspects(
+  db: Db,
+  categoryId: string,
+): Promise<CategoryAspect[] | null> {
+  if (!categoryId) return null;
+  const [row] = await db
+    .select({ aspects: ebayCategoryAspects.aspects })
+    .from(ebayCategoryAspects)
+    .where(eq(ebayCategoryAspects.categoryId, categoryId));
+  return row ? (row.aspects as CategoryAspect[]) : null;
 }
