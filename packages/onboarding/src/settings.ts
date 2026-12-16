@@ -64,6 +64,11 @@ export interface OnboardingSettings {
    * eBay category number → item specific → values. Set from a listing page.
    */
   itemSpecificsByCategory: Record<string, Record<string, string[]>>;
+  /**
+   * Item specific → the Salsify property ID that holds it, for every category (set from the bulk
+   * editor). Takes precedence over the built-in sources and same-name properties.
+   */
+  salsifyPropertyBySpecific: Record<string, string>;
   descriptionTemplate: string;
 }
 
@@ -85,6 +90,7 @@ export const DEFAULT_ONBOARDING_SETTINGS: OnboardingSettings = {
     '3': { postalCode: '43125', location: 'Groveport, OH' },
   },
   itemSpecificsByCategory: {},
+  salsifyPropertyBySpecific: {},
   descriptionTemplate: DEFAULT_DESCRIPTION_TEMPLATE,
 };
 
@@ -154,6 +160,7 @@ export function normalizeOnboardingSettings(raw: unknown): OnboardingSettings {
     shipFromSites:
       r.shipFromSites === undefined ? structuredClone(d.shipFromSites) : sites(r.shipFromSites),
     itemSpecificsByCategory: specificsByCategory(r.itemSpecificsByCategory),
+    salsifyPropertyBySpecific: strMap(r.salsifyPropertyBySpecific),
     // The placeholder shipped before the store's own template existed counts as unset.
     descriptionTemplate:
       typeof r.descriptionTemplate === 'string' &&

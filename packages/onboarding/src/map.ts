@@ -285,8 +285,9 @@ function baseSpecifics(raw: Raw, settings: OnboardingSettings): Record<string, s
 }
 
 /**
- * Item specifics: the standard ones, then any eBay aspect that has a Salsify property of the same
- * name, then the board's overrides. Checks eBay's required aspects when they are known.
+ * Item specifics: the standard ones (or the Salsify property chosen for the item specific), then
+ * any eBay aspect that has a Salsify property of the same name, then category defaults, then the
+ * board's overrides. Checks eBay's required aspects when they are known.
  */
 function specificsFor(
   raw: Raw,
@@ -297,6 +298,13 @@ function specificsFor(
   problems: Problem[],
 ): Record<string, string[]> {
   const specifics = baseSpecifics(raw, ctx.settings);
+  // Salsify properties chosen for an item specific (bulk editor) win over the built-in sources.
+  for (const [name, property] of Object.entries(ctx.settings.salsifyPropertyBySpecific)) {
+    const aspect = ctx.aspects?.find((a) => a.name === name);
+    if (ctx.aspects && !aspect) continue;
+    const v = list(raw, property);
+    if (v.length) specifics[name] = aspect?.multiValued ? v : [v[0]!];
+  }
   for (const aspect of ctx.aspects ?? []) {
     if (specifics[aspect.name]) continue;
     const v = list(raw, aspect.name);

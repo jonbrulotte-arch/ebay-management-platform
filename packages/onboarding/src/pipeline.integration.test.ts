@@ -24,6 +24,7 @@ import {
   saveOnboardingSettings,
   setHeld,
   setOverrides,
+  syncListingsFromSalsify,
   ungroupListing,
   verifyListing,
   type OnboardingDeps,
@@ -229,6 +230,21 @@ describe.skipIf(!base)('onboarding pipeline (integration)', () => {
     await mapAll(deps);
     l = await listingOf('GLOVE-M');
     expect(l!.state).toBe('ready');
+  });
+
+  it('syncs listings from Salsify again: fresh product data, then a new check', async () => {
+    const listing = await listingOf('CRAYON');
+    f.store.set('CRAYON', { ...f.store.get('CRAYON')!, 'Finish Type': 'Gloss' });
+    const r = await syncListingsFromSalsify(deps, [listing!.id]);
+    expect(r).toEqual({ products: 1, failed: [], listings: 1 });
+    const [cached] = await db
+      .select()
+      .from(salsifyProduct)
+      .where(eq(salsifyProduct.salsifyId, 'CRAYON'));
+    expect((cached!.raw as P)['Finish Type']).toBe('Gloss');
+    expect((await listingOf('CRAYON'))!.mappedAt!.getTime()).toBeGreaterThanOrEqual(
+      listing!.mappedAt!.getTime(),
+    );
   });
 
   it('dry-runs with eBay and records the result', async () => {

@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownToLine, RotateCcw, Save } from 'lucide-react';
+import { ArrowDownToLine, Database, RefreshCw, RotateCcw, Save } from 'lucide-react';
 import { SubmitButton } from '@/components/form';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { PropertyDialog } from './property-dialog';
 import type { BulkColumn, BulkRow } from './types';
 
 const cellKey = (row: number, col: string) => `${row}\u0000${col}`;
@@ -25,13 +26,29 @@ export function BulkGrid({
   columns,
   categoryNames,
   action,
+  sync,
+  saveProperty,
+  canMap,
+  propertyBySpecific,
+  propertyIds,
 }: {
   rows: BulkRow[];
   columns: BulkColumn[];
   categoryNames: Record<string, string>;
   action: (form: FormData) => Promise<void>;
+  /** Fetch these listings' products from Salsify again. */
+  sync: (form: FormData) => Promise<void>;
+  /** Save the Salsify property for an item specific. */
+  saveProperty: (form: FormData) => Promise<void>;
+  /** May set Salsify properties (onboarding.settings). */
+  canMap: boolean;
+  /** Item specific → Salsify property ID. */
+  propertyBySpecific: Record<string, string>;
+  propertyIds: string[];
 }) {
   const [edits, setEdits] = useState<Record<string, string>>({});
+  const [mapping, setMapping] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const inputs = useRef(new Map<string, HTMLInputElement>());
   const visible = useMemo(() => columns.filter((c) => showAll || c.main), [columns, showAll]);
@@ -143,183 +160,246 @@ export function BulkGrid({
   };
 
   return (
-    <form action={action} className="space-y-3">
-      {rows.map((r) => (
-        <input key={r.id} type="hidden" name="listing" value={r.id} />
-      ))}
-      <input type="hidden" name="changes" value={JSON.stringify(changes)} />
+    <>
+      <form action={action} className="space-y-3">
+        {rows.map((r) => (
+          <input key={r.id} type="hidden" name="listing" value={r.id} />
+        ))}
+        <input type="hidden" name="changes" value={JSON.stringify(changes)} />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <label className="flex items-center gap-2 text-sm text-gray-700">
-          <input
-            type="checkbox"
-            checked={showAll}
-            onChange={(e) => setShowAll(e.target.checked)}
-            className="h-4 w-4 rounded border-gray-300 text-blue-600"
-          />
-          Show all item specifics{hidden ? ` (${hidden} more)` : ''}
-        </label>
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-gray-500">
-            {changedCells
-              ? `${changedCells} change${changedCells === 1 ? '' : 's'} in ${changedRows} listing${changedRows === 1 ? '' : 's'}`
-              : 'No changes yet'}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!changedCells}
-            onClick={() => setEdits({})}
-          >
-            <RotateCcw className="h-4 w-4" />
-            Discard
-          </Button>
-          <SubmitButton size="sm" disabled={!changedCells} pending="Saving and checking…">
-            <Save className="h-4 w-4" />
-            Save changes
-          </SubmitButton>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label className="flex items-center gap-2 text-sm text-gray-700">
+            <input
+              type="checkbox"
+              checked={showAll}
+              onChange={(e) => setShowAll(e.target.checked)}
+              className="h-4 w-4 rounded border-gray-300 text-blue-600"
+            />
+            Show all item specifics{hidden ? ` (${hidden} more)` : ''}
+          </label>
+          <div className="flex items-center gap-2">
+            <Button
+              type="submit"
+              variant="outline"
+              size="sm"
+              formAction={sync}
+              disabled={!!changedCells}
+              title={
+                changedCells
+                  ? 'Save or discard your changes first'
+                  : 'Fetch these products from Salsify again and fill in their values'
+              }
+              onClick={() => setSyncing(true)}
+            >
+              <RefreshCw className={cn('h-4 w-4', syncing && 'animate-spin')} />
+              {syncing ? 'Syncing…' : 'Sync from Salsify'}
+            </Button>
+            <span className="text-sm text-gray-500">
+              {changedCells
+                ? `${changedCells} change${changedCells === 1 ? '' : 's'} in ${changedRows} listing${changedRows === 1 ? '' : 's'}`
+                : 'No changes yet'}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!changedCells}
+              onClick={() => setEdits({})}
+            >
+              <RotateCcw className="h-4 w-4" />
+              Discard
+            </Button>
+            <SubmitButton size="sm" disabled={!changedCells} pending="Saving and checking…">
+              <Save className="h-4 w-4" />
+              Save changes
+            </SubmitButton>
+          </div>
         </div>
-      </div>
 
-      <div className="max-h-[70vh] overflow-auto rounded-lg border border-gray-200 bg-white">
-        <table className="border-separate border-spacing-0 text-sm">
-          <thead>
-            <tr>
-              <th className="sticky top-0 left-0 z-30 min-w-56 border-r border-b border-gray-200 bg-gray-50 px-3 py-2 text-left font-medium text-gray-700">
-                Listing
-              </th>
-              {visible.map((c) => (
-                <th
-                  key={c.key}
-                  className={cn(
-                    'sticky top-0 z-20 border-r border-b border-gray-200 bg-gray-50 px-2 py-1.5 text-left align-bottom font-medium text-gray-700',
-                    WIDTH[c.key] ?? 'w-44 min-w-44',
-                  )}
-                >
-                  <div className="flex items-end justify-between gap-1">
-                    <div>
-                      {c.required ? (
-                        <div className="text-[10px] font-semibold text-red-600 uppercase">
-                          Required
+        <div className="max-h-[70vh] overflow-auto rounded-lg border border-gray-200 bg-white">
+          <table className="border-separate border-spacing-0 text-sm">
+            <thead>
+              <tr>
+                <th className="sticky top-0 left-0 z-30 w-72 min-w-72 max-w-72 border-r border-b border-gray-200 bg-gray-50 px-3 py-2 text-left font-medium text-gray-700">
+                  Listing
+                </th>
+                {visible.map((c) => (
+                  <th
+                    key={c.key}
+                    className={cn(
+                      'sticky top-0 z-20 border-r border-b border-gray-200 bg-gray-50 px-2 py-1.5 text-left align-bottom font-medium text-gray-700',
+                      WIDTH[c.key] ?? 'w-44 min-w-44',
+                    )}
+                  >
+                    <div className="flex items-end justify-between gap-1">
+                      <div>
+                        {c.required ? (
+                          <div className="text-[10px] font-semibold text-red-600 uppercase">
+                            Required
+                          </div>
+                        ) : c.recommended ? (
+                          <div className="text-[10px] font-semibold text-blue-600 uppercase">
+                            Recommended
+                          </div>
+                        ) : null}
+                        <div className="truncate" title={c.label}>
+                          {c.label}
                         </div>
-                      ) : c.recommended ? (
-                        <div className="text-[10px] font-semibold text-blue-600 uppercase">
-                          Recommended
-                        </div>
-                      ) : null}
-                      <div className="truncate" title={c.label}>
-                        {c.label}
+                      </div>
+                      <div className="flex shrink-0">
+                        {c.key.startsWith('spec:') && (canMap || propertyBySpecific[c.label]) ? (
+                          <button
+                            type="button"
+                            disabled={!canMap || !!changedCells}
+                            onClick={() => setMapping(c.label)}
+                            title={
+                              (propertyBySpecific[c.label]
+                                ? `From the Salsify property "${propertyBySpecific[c.label]}"`
+                                : 'Set the Salsify property that holds this item specific') +
+                              (canMap && changedCells
+                                ? ' (save or discard your changes first)'
+                                : '')
+                            }
+                            className={cn(
+                              'rounded p-1 hover:bg-gray-200 disabled:cursor-default disabled:hover:bg-transparent',
+                              propertyBySpecific[c.label]
+                                ? 'text-blue-600'
+                                : 'text-gray-400 hover:text-gray-700',
+                            )}
+                          >
+                            <Database className="h-3.5 w-3.5" />
+                            <span className="sr-only">Salsify property for {c.label}</span>
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => fill(c.key)}
+                          title="Copy the first value in this column into the empty cells below it"
+                          className="rounded p-1 text-gray-400 hover:bg-gray-200 hover:text-gray-700"
+                        >
+                          <ArrowDownToLine className="h-3.5 w-3.5" />
+                          <span className="sr-only">Fill {c.label} down</span>
+                        </button>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => fill(c.key)}
-                      title="Copy the first value in this column into the empty cells below it"
-                      className="rounded p-1 text-gray-400 hover:bg-gray-200 hover:text-gray-700"
-                    >
-                      <ArrowDownToLine className="h-3.5 w-3.5" />
-                      <span className="sr-only">Fill {c.label} down</span>
-                    </button>
-                  </div>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, ri) => (
-              <tr key={r.id} className="group">
-                <td className="sticky left-0 z-10 border-r border-b border-gray-200 bg-white px-3 py-1.5 group-hover:bg-gray-50">
-                  <Link
-                    href={`/onboarding/${r.id}`}
-                    className="font-mono text-xs text-blue-600 hover:underline"
-                    target="_blank"
-                  >
-                    {r.skus}
-                  </Link>
-                  <div className="text-xs text-gray-500">
-                    {r.stateLabel}
-                    {r.errors.length ? (
-                      <span
-                        className="text-red-600"
-                        title={r.errors.map((e) => e.message).join('\n')}
-                      >
-                        {' '}
-                        · {r.errors.length} problem{r.errors.length === 1 ? '' : 's'}
-                      </span>
-                    ) : null}
-                  </div>
-                </td>
-                {visible.map((c, ci) => {
-                  const k = cellKey(r.id, c.key);
-                  const isLocked = locked(r, c.key);
-                  const value = valueOf(r, c.key);
-                  const dirty = changes[r.id]?.[c.key] !== undefined;
-                  const problem = r.errors.find(
-                    (e) =>
-                      e.field === c.key ||
-                      (c.key.startsWith('spec:') && e.field === `itemSpecifics.${c.key.slice(5)}`),
-                  );
-                  const now = r.current[c.key] ?? '';
-                  const hint =
-                    c.key === 'categoryId' && (value || now)
-                      ? categoryNames[value || now]
-                      : undefined;
-                  return (
-                    <td
-                      key={c.key}
-                      className={cn(
-                        'border-r border-b border-gray-200 p-0',
-                        isLocked && 'bg-gray-100',
-                        dirty && 'bg-amber-50',
-                        problem && !dirty && 'bg-red-50',
-                      )}
-                    >
-                      <input
-                        ref={(el) => {
-                          if (el) inputs.current.set(k, el);
-                          else inputs.current.delete(k);
-                        }}
-                        aria-label={`${c.label} for ${r.skus}`}
-                        value={isLocked ? '' : value}
-                        disabled={isLocked}
-                        placeholder={isLocked ? '' : now}
-                        list={c.values.length ? `bulk-values-${columns.indexOf(c)}` : undefined}
-                        title={
-                          isLocked
-                            ? "Not an item specific of this listing's category (or set per variation)"
-                            : [problem?.message, hint].filter(Boolean).join('\n') || undefined
-                        }
-                        onChange={(e) => set([[k, e.target.value]])}
-                        onKeyDown={(e) => onKeyDown(e, ri, ci)}
-                        onPaste={(e) => onPaste(e, ri, ci)}
-                        className={cn(
-                          'block h-9 w-full bg-transparent px-2 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:relative focus:z-0 focus:ring-2 focus:ring-blue-500 focus:ring-inset disabled:cursor-not-allowed',
-                          problem && !dirty && 'placeholder:text-red-400',
-                        )}
-                      />
-                    </td>
-                  );
-                })}
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {columns.map((c, i) =>
-        c.values.length ? (
-          <datalist key={c.key} id={`bulk-values-${i}`}>
-            {c.values.map((v) => (
-              <option key={v} value={v} />
-            ))}
-          </datalist>
-        ) : null,
-      )}
-      <p className="text-xs text-gray-500">
-        Arrow keys and Enter move between cells; Esc undoes a cell; Ctrl+D copies the cell above.
-        Paste a block copied from Excel to fill several cells at once. Several values in one cell
-        are separated with ;. Saving checks each changed listing again.
-      </p>
-    </form>
+            </thead>
+            <tbody>
+              {rows.map((r, ri) => (
+                <tr key={r.id} className="group">
+                  <td className="sticky left-0 z-10 w-72 min-w-72 max-w-72 border-r border-b border-gray-200 bg-white px-3 py-1.5 group-hover:bg-gray-50">
+                    <Link
+                      href={`/onboarding/${r.id}`}
+                      className="font-mono text-xs text-blue-600 hover:underline"
+                      target="_blank"
+                    >
+                      {r.skus}
+                    </Link>
+                    <div
+                      className="line-clamp-2 text-xs text-gray-900"
+                      title={valueOf(r, 'title') || r.title}
+                    >
+                      {valueOf(r, 'title') || r.title}
+                    </div>
+                    <div className="text-xs text-gray-500">
+                      {r.stateLabel}
+                      {r.errors.length ? (
+                        <span
+                          className="text-red-600"
+                          title={r.errors.map((e) => e.message).join('\n')}
+                        >
+                          {' '}
+                          · {r.errors.length} problem{r.errors.length === 1 ? '' : 's'}
+                        </span>
+                      ) : null}
+                    </div>
+                  </td>
+                  {visible.map((c, ci) => {
+                    const k = cellKey(r.id, c.key);
+                    const isLocked = locked(r, c.key);
+                    const value = valueOf(r, c.key);
+                    const dirty = changes[r.id]?.[c.key] !== undefined;
+                    const problem = r.errors.find(
+                      (e) =>
+                        e.field === c.key ||
+                        (c.key.startsWith('spec:') &&
+                          e.field === `itemSpecifics.${c.key.slice(5)}`),
+                    );
+                    const now = r.current[c.key] ?? '';
+                    const hint =
+                      c.key === 'categoryId' && (value || now)
+                        ? categoryNames[value || now]
+                        : undefined;
+                    return (
+                      <td
+                        key={c.key}
+                        className={cn(
+                          'border-r border-b border-gray-200 p-0',
+                          isLocked && 'bg-gray-100',
+                          dirty && 'bg-amber-50',
+                          problem && !dirty && 'bg-red-50',
+                        )}
+                      >
+                        <input
+                          ref={(el) => {
+                            if (el) inputs.current.set(k, el);
+                            else inputs.current.delete(k);
+                          }}
+                          aria-label={`${c.label} for ${r.skus}`}
+                          value={isLocked ? '' : value}
+                          disabled={isLocked}
+                          placeholder={isLocked ? '' : now}
+                          list={c.values.length ? `bulk-values-${columns.indexOf(c)}` : undefined}
+                          title={
+                            isLocked
+                              ? "Not an item specific of this listing's category (or set per variation)"
+                              : [problem?.message, hint].filter(Boolean).join('\n') || undefined
+                          }
+                          onChange={(e) => set([[k, e.target.value]])}
+                          onKeyDown={(e) => onKeyDown(e, ri, ci)}
+                          onPaste={(e) => onPaste(e, ri, ci)}
+                          className={cn(
+                            'block h-9 w-full bg-transparent px-2 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:relative focus:z-0 focus:ring-2 focus:ring-blue-500 focus:ring-inset disabled:cursor-not-allowed',
+                            problem && !dirty && 'placeholder:text-red-400',
+                          )}
+                        />
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {columns.map((c, i) =>
+          c.values.length ? (
+            <datalist key={c.key} id={`bulk-values-${i}`}>
+              {c.values.map((v) => (
+                <option key={v} value={v} />
+              ))}
+            </datalist>
+          ) : null,
+        )}
+        <p className="text-xs text-gray-500">
+          Arrow keys and Enter move between cells; Esc undoes a cell; Ctrl+D copies the cell above.
+          Paste a block copied from Excel to fill several cells at once. Several values in one cell
+          are separated with ;. Saving checks each changed listing again.
+          {canMap
+            ? ' The database icon in a header sets the Salsify property that holds that item specific.'
+            : ''}
+        </p>
+      </form>
+      <PropertyDialog
+        key={mapping ?? ''}
+        specific={mapping}
+        current={mapping ? (propertyBySpecific[mapping] ?? '') : ''}
+        listingIds={rows.map((r) => r.id)}
+        propertyIds={propertyIds}
+        action={saveProperty}
+        onClose={() => setMapping(null)}
+      />
+    </>
   );
 }

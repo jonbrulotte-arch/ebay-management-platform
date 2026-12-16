@@ -587,6 +587,24 @@ describe('item specifics defaults per eBay category', () => {
     const { problems } = mapSingle(crayons, { settings: other, aspects });
     expect(problems).toContainEqual(expect.objectContaining({ field: 'itemSpecifics.Type' }));
   });
+  it('takes an item specific from the Salsify property chosen for it, before other sources', () => {
+    const mapped = {
+      ...withDefaults,
+      salsifyPropertyBySpecific: { Type: 'Marker Type', Material: 'Base Material', Size: 'Nope' },
+    };
+    const raw = { ...crayons, 'Marker Type': 'Paint Marker', 'Base Material': 'Paraffin' };
+    const aspectsWithMaterial = [...aspects, { ...aspects[0]!, name: 'Material', required: false }];
+    const { draft } = mapSingle(raw, { settings: mapped, aspects: aspectsWithMaterial });
+    expect(draft.itemSpecifics.Type).toEqual(['Paint Marker']); // over the category default
+    expect(draft.itemSpecifics.Material).toEqual(['Paraffin']); // over the built-in Material
+    expect(draft.itemSpecifics.Size).toBeUndefined(); // not in this category
+    const empty = mapSingle(crayons, { settings: mapped, aspects: aspectsWithMaterial });
+    expect(empty.draft.itemSpecifics.Type).toEqual(['Tire Marker']); // falls back when empty
+    expect(
+      normalizeOnboardingSettings({ salsifyPropertyBySpecific: { Type: ' Marker Type ', X: '' } })
+        .salsifyPropertyBySpecific,
+    ).toEqual({ Type: 'Marker Type' });
+  });
   it('keeps only well-formed defaults', () => {
     expect(
       normalizeOnboardingSettings({

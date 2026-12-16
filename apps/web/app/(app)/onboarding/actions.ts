@@ -15,10 +15,12 @@ import {
   mapListing,
   pickupFromList,
   publishListing,
+  remapListings,
   resetFailed,
   saveOnboardingSettings,
   setHeld,
   setOverrides,
+  syncListingsFromSalsify,
   ungroupListing,
   verifyListing,
   writeBack,
@@ -303,13 +305,20 @@ function bulkPath(ids: number[]) {
   return `${BOARD}/bulk?${q}`;
 }
 
+/** The bulk editor's listing IDs. */
+const bulkIds = (form: FormData) =>
+  [
+    ...new Set(
+      form
+        .getAll('listing')
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0),
+    ),
+  ].slice(0, MAX_BULK_LISTINGS);
+
 /** Save the bulk editor's changed cells, then check each changed listing again. */
 export async function saveBulk(form: FormData) {
-  const ids = form
-    .getAll('listing')
-    .map(Number)
-    .filter((n) => Number.isInteger(n) && n > 0)
-    .slice(0, MAX_BULK_LISTINGS);
+  const ids = bulkIds(form);
   await run(bulkPath(ids), async () => {
     const user = await assertPermission('listings.publish');
     const changes = parseBulkChanges(String(form.get('changes') ?? ''));
@@ -398,5 +407,59 @@ export async function publishSelected(form: FormData) {
         ? ` ${skipped} ticked listing${skipped === 1 ? ' was' : 's were'} not Ready and ${skipped === 1 ? 'was' : 'were'} left alone.`
         : '')
     );
+  });
+}
+
+/**
+ * Remember which Salsify property holds an item specific (for every listing, now and later), then
+ * check the bulk editor's listings again so the values show. An empty property removes it.
+ */
+export async function saveSalsifyProperty(form: FormData) {
+  const ids = bulkIds(form);
+  await run(bulkPath(ids), async () => {
+    const user = await assertPermission('onboarding.settings');
+    const specific = String(form.get('specific') ?? '').trim();
+    const property = String(form.get('property') ?? '').trim();
+    if (!specific) throw new Error('Missing item specific');
+    if (property.length > 255) throw new Error('That Salsify property ID is too long.');
+    const settings = await getOnboardingSettings(db());
+    const map = { ...settings.salsifyPropertyBySpecific };
+    const before = map[specific] ?? null;
+    if (property) map[specific] = property;
+    else delete map[specific];
+    await saveOnboardingSettings(db(), { salsifyPropertyBySpecific: map });
+    await audit(db(), {
+      userId: user.id,
+      action: 'onboarding.salsify-property',
+      target: `item-specific:${specific}`,
+      details: { before, after: property || null },
+    });
+    const checked = await remapListings(onboardingDeps(), ids);
+    return property
+      ? `${specific} now comes from the Salsify property "${property}" for every listing. ${checked} listing${checked === 1 ? '' : 's'} checked again; use Sync from Salsify for the latest values.`
+      : `${specific} no longer comes from a chosen Salsify property.`;
+  });
+}
+
+/** Fetch the bulk editor's products from Salsify again and check their listings. */
+export async function syncSalsify(form: FormData) {
+  const ids = bulkIds(form);
+  await run(bulkPath(ids), async () => {
+    const user = await assertPermission('listings.publish');
+    if (!ids.length) throw new Error('No listings to sync.');
+    const r = await syncListingsFromSalsify(onboardingDeps(), ids);
+    await audit(db(), {
+      userId: user.id,
+      action: 'onboarding.salsify-sync',
+      details: { listings: ids, products: r.products, failed: r.failed },
+    });
+    if (!r.products && r.failed.length)
+      throw new Error(`Salsify didn't return any of these products: ${r.error ?? 'unknown error'}`);
+    const msg = `Synced ${r.products} product${r.products === 1 ? '' : 's'} from Salsify and checked ${r.listings} listing${r.listings === 1 ? '' : 's'} again.`;
+    if (r.failed.length)
+      throw new Error(
+        `${msg} Salsify didn't return: ${r.failed.slice(0, 10).join(', ')}${r.failed.length > 10 ? '…' : ''}`,
+      );
+    return msg;
   });
 }

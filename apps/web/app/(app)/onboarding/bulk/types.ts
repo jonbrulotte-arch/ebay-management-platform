@@ -16,6 +16,8 @@ export interface BulkColumn {
 export interface BulkRow {
   id: number;
   skus: string;
+  /** The listing's title as it stands (override, else from Salsify). */
+  title: string;
   state: string;
   stateLabel: string;
   categoryName: string | null;

@@ -6,12 +6,14 @@ import {
   cachedCategoryAspects,
   categoryDetails,
   EDITABLE_STATES,
+  getOnboardingSettings,
+  loadRaw,
 } from '@emp/onboarding';
 import { Alert } from '@/components/form';
 import { Page } from '@/components/page';
-import { requireUser } from '@/lib/auth';
+import { can, requireUser } from '@/lib/auth';
 import { db } from '@/lib/server';
-import { saveBulk } from '../actions';
+import { saveBulk, saveSalsifyProperty, syncSalsify } from '../actions';
 import { MAX_BULK_LISTINGS } from '../parse';
 import { STATE_LABEL } from '../state';
 import { BulkGrid } from './grid';
@@ -30,7 +32,7 @@ export default async function BulkEditPage({
 }: {
   searchParams: Promise<{ id?: string | string[]; ok?: string; error?: string }>;
 }) {
-  await requireUser('listings.publish');
+  const user = await requireUser('listings.publish');
   const { id, ok, error } = await searchParams;
   const wanted = new Set(
     (Array.isArray(id) ? id : id ? [id] : [])
@@ -92,6 +94,7 @@ export default async function BulkEditPage({
     return {
       id: l.id,
       skus: s.length > 2 ? `${s[0]} … ${s.at(-1)} (${s.length})` : s.join(', '),
+      title: l.overrides.title || d?.title || '',
       state: l.state,
       stateLabel: STATE_LABEL[l.state],
       categoryName: d?.categoryId ? (names.get(d.categoryId)?.name ?? null) : null,
@@ -104,11 +107,24 @@ export default async function BulkEditPage({
     };
   });
 
+  const settings = await getOnboardingSettings(db());
+  const propertyBySpecific = settings.salsifyPropertyBySpecific;
+  // Salsify property IDs seen on these products (and their parents), to suggest when mapping.
+  const raws = await loadRaw(
+    db(),
+    listings.flatMap((l) => l.members.map((m) => m.salsifyId)),
+  );
+  const propertyIds = [...new Set([...raws.values()].flatMap((r) => Object.keys(r)))]
+    .filter((k) => !k.startsWith('salsify:'))
+    .sort((a, b) => a.localeCompare(b))
+    .slice(0, 3000);
+
   // Required and recommended first; columns that some listing has a value for are also shown.
   for (const col of specCols.values())
     col.main =
       col.required ||
       col.recommended ||
+      !!propertyBySpecific[col.label] ||
       rows.some((r) => r.current[col.key] || r.overrides[col.key]);
   const specs = [...specCols.values()].sort(
     (a, b) =>
@@ -173,6 +189,11 @@ export default async function BulkEditPage({
           columns={columns}
           categoryNames={Object.fromEntries([...names].map(([k, v]) => [k, v.path]))}
           action={saveBulk}
+          sync={syncSalsify}
+          saveProperty={saveSalsifyProperty}
+          canMap={can(user, 'onboarding.settings')}
+          propertyBySpecific={propertyBySpecific}
+          propertyIds={propertyIds}
         />
       ) : (
         <Alert kind="info">

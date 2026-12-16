@@ -120,7 +120,6 @@ async function storeRaw(db: Db, raws: RawProduct[], now: Date) {
     });
 }
 
-/** Cached Salsify products by ID, with their ancestors, ready for withInheritance. */
 /** Cached Salsify products by ID, with their parents (for inheritance). */
 export async function loadRaw(db: Db, ids: string[]): Promise<Map<string, Raw>> {
   const out = new Map<string, Raw>();
@@ -929,4 +928,79 @@ export async function runOnboarding(deps: OnboardingDeps): Promise<OnboardingRun
     }
   }
   return { ...pickup, mapped, writtenBack, autoPublished, autoFailed };
+}
+
+export interface SyncResult {
+  products: number;
+  failed: string[];
+  /** The first error Salsify gave, when any product failed. */
+  error?: string;
+  listings: number;
+}
+
+/**
+ * Fetch the products of these listings (and their parents) from Salsify again, then check the
+ * editable ones, so new Salsify values show up without waiting for the next pickup.
+ */
+export async function syncListingsFromSalsify(
+  deps: OnboardingDeps,
+  listingIds: number[],
+  concurrency = 4,
+): Promise<SyncResult> {
+  const { db } = deps;
+  const now = deps.now?.() ?? new Date();
+  if (!listingIds.length) return { products: 0, failed: [], listings: 0 };
+  const members = await db
+    .select({ salsifyId: onboardingProduct.salsifyId })
+    .from(onboardingProduct)
+    .where(inArray(onboardingProduct.listingId, listingIds));
+  const failed: string[] = [];
+  let error: string | undefined;
+  let products = 0;
+  const fetchAll = async (ids: string[]) => {
+    const fetched: RawProduct[] = [];
+    const queue = [...new Set(ids)];
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+        for (let id = queue.shift(); id; id = queue.shift()) {
+          try {
+            const raw = await deps.salsify.getProduct(id);
+            await storeRaw(db, [raw], now);
+            fetched.push(raw);
+            products++;
+          } catch (e) {
+            failed.push(id);
+            error ??= e instanceof Error ? e.message : String(e);
+          }
+        }
+      }),
+    );
+    return fetched;
+  };
+  const own = await fetchAll(members.map((m) => m.salsifyId));
+  // Parents hold inherited values, so refresh them too.
+  await fetchAll(own.map((r) => parentOf(r)).filter((p): p is string => !!p));
+
+  return {
+    products,
+    failed,
+    ...(error ? { error } : {}),
+    listings: await remapListings(deps, listingIds),
+  };
+}
+
+/** Check these listings again (the editable ones) from the cached Salsify data. */
+export async function remapListings(deps: OnboardingDeps, listingIds: number[]): Promise<number> {
+  if (!listingIds.length) return 0;
+  const editable = await deps.db
+    .select({ id: onboardingListing.id })
+    .from(onboardingListing)
+    .where(
+      and(
+        inArray(onboardingListing.id, listingIds),
+        inArray(onboardingListing.state, EDITABLE_STATES),
+      ),
+    );
+  for (const { id } of editable) await mapListing(deps, id);
+  return editable.length;
 }

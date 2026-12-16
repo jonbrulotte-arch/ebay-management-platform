@@ -526,6 +526,17 @@ category and each item specific of the listings' categories:
   - Ctrl+D copies the cell above.
   - The arrow in a column header copies the column's first value into the empty cells below it.
   - A block copied from Excel pastes across the cells.
+- **Titles:** the Listing column shows each listing's title and stays in place when you scroll
+  sideways.
+- **Salsify properties:** the database icon in an item-specific header sets the Salsify property
+  ID that holds that item specific, for example `Finish Color` for Color. This needs
+  `onboarding.settings`. The choice is kept in Onboarding settings and applies to every listing
+  in every category, now and on future checks and publishes. It comes before the built-in sources
+  and before a Salsify property of the same name. A value typed in a cell still wins for that one
+  listing. A blue icon means a property is set; **Remove** in the dialog clears it.
+- **Sync from Salsify:** fetches the page's products and their parents from Salsify again, then
+  checks the listings, so new Salsify values show in the grid. Save or discard your changes
+  first.
 - **Saving:** **Save changes** saves only the changed cells, checks each changed listing again,
   and records each one in the audit log. Bulk editing needs the `listings.publish` permission.
   Listings already sent to eBay are left out. **Group ticked listings** uses the same ticks, and
