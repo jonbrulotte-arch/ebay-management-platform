@@ -7,6 +7,7 @@ import {
   ebayListing,
   onboardingListing,
   onboardingProduct,
+  salsifyProduct,
   type Db,
 } from '@emp/db';
 import { freshTestDatabase } from '@emp/db/testing';
@@ -17,6 +18,7 @@ import {
   mapAll,
   pickupFromList,
   publishListing,
+  relatedListings,
   resetFailed,
   runOnboarding,
   saveOnboardingSettings,
@@ -327,5 +329,87 @@ describe.skipIf(!base)('onboarding pipeline (integration)', () => {
     const r = await pickupFromList(deps);
     expect(r.removed).toBe(1);
     expect(await listingOf('GONE')).toBeNull();
+  });
+});
+
+describe.skipIf(!base)('onboarding description and ship-from (integration)', () => {
+  let db: Db;
+  let close: () => Promise<void>;
+  const f = fakes();
+  afterAll(async () => close?.());
+
+  it('links related products that are live on eBay and ships from the fullest warehouse', async () => {
+    const url = await freshTestDatabase(base!, 'onboarding_desc');
+    const c = createDb(url, { max: 2 });
+    db = c.db;
+    close = () => c.sql.end();
+    await saveOnboardingSettings(db, {
+      postalCode: '53186',
+      location: 'Waukesha, WI',
+      returnPolicyId: 'R',
+      paymentPolicyId: 'P',
+      shippingPolicyByShipMethod: { 'UPS Ground': 'S' },
+      categoryByJspCategory: { 'Automotive Tools|Tire Shop': '179466' },
+      shipFromSites: {
+        '0': { postalCode: '53186', location: 'Waukesha, WI' },
+        '1': { postalCode: '89115', location: 'Las Vegas, NV' },
+      },
+    });
+    // RACK is live on eBay; ENDED's listing has ended; NOPE was never listed.
+    await db.insert(salsifyProduct).values([
+      { salsifyId: 'RACK', raw: { 'salsify:id': 'RACK', 'eBay ID': ' 111 ' } },
+      { salsifyId: 'ENDED', raw: { 'salsify:id': 'ENDED', 'eBay ID': '222' } },
+      { salsifyId: 'NOPE', raw: { 'salsify:id': 'NOPE' } },
+    ]);
+    await db.insert(ebayListing).values([
+      { itemId: '111', title: 'Steel Rack', active: true },
+      { itemId: '222', title: 'Old Rack', active: false },
+    ]);
+    expect([...(await relatedListings(db, ['RACK', 'ENDED', 'NOPE']))]).toEqual([
+      ['RACK', { title: 'Steel Rack', url: 'https://www.ebay.com/itm/111' }],
+    ]);
+
+    const asked: string[][] = [];
+    let stock: Record<string, number> = { '0': 2, '1': 9 };
+    let broken = false;
+    const deps: OnboardingDeps = {
+      ...f.deps(db),
+      inventory: {
+        async stockBySite(products, sites) {
+          if (broken) throw new Error('connect ETIMEDOUT');
+          asked.push(sites);
+          return new Map(
+            products.map((p) => [
+              p.toUpperCase(),
+              Object.entries(stock).map(([site, available]) => ({ site, available })),
+            ]),
+          );
+        },
+      },
+    };
+    f.put(ready('shelf', { 'Related Items': ['RACK', 'ENDED', 'NOPE'] }));
+    await pickupFromList(deps);
+    await mapAll(deps);
+    const [l] = await db.select().from(onboardingListing);
+    const draft = l!.draft as ListingDraft;
+    expect(asked[0]).toEqual(['0', '1']);
+    expect(draft.location).toMatchObject({ postalCode: '89115', location: 'Las Vegas, NV' });
+    expect(draft.descriptionHtml).toContain(
+      '<u><ul><LI><a href="https://www.ebay.com/itm/111">Steel Rack</a></LI></ul></u>',
+    );
+    expect(l!.state).toBe('ready');
+
+    // No stock anywhere, or the database is down: the Settings location, with a warning.
+    stock = { '0': 0, '1': -1 };
+    await mapAll(deps);
+    let [again] = await db.select().from(onboardingListing);
+    expect((again!.draft as ListingDraft).location?.postalCode).toBe('53186');
+    expect(JSON.stringify(again!.problems)).toContain('No warehouse site has stock');
+    broken = true;
+    await mapAll(deps);
+    [again] = await db.select().from(onboardingListing);
+    expect((again!.draft as ListingDraft).location?.postalCode).toBe('53186');
+    expect(JSON.stringify(again!.problems)).toContain('Could not read warehouse inventory');
+    expect(again!.state).toBe('ready');
   });
 });

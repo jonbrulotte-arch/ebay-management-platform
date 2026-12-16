@@ -26,6 +26,16 @@ it makes stored eBay tokens unreadable, and you will have to reconnect eBay.
    `eBay ID`, `eBay Item Title`, `eBay Status`, `eBay URL` and `eBay Launch Date` properties.
 2. Set `SALSIFY_ORG_ID` (the `s-…` ID in your Salsify URL) and `SALSIFY_API_TOKEN`.
 3. `SALSIFY_ONBOARDING_LIST_ID` is pre-filled with the onboarding smart list.
+4. **Write access for launched listings.** When a listing goes live, the platform writes its eBay ID,
+   title, status, URL and launch date to the product in Salsify, using `SALSIFY_API_TOKEN`. If the
+   token's Salsify user is an org admin, nothing more is needed. Otherwise, in Salsify, give that
+   user's role edit rights on those five properties. A listing whose write-back fails shows
+   "Salsify update pending" on the board and retries every 15 minutes.
+
+**Warehouse inventory (optional).** To ship each listing from the warehouse with the most stock,
+set `MANGO_DB_HOST`, `MANGO_DB_PORT` (default 3306), `MANGO_DB_USER`, `MANGO_DB_PASSWORD` and
+`MANGO_DB_NAME` (default `product_management`). Use a MySQL user that can only `SELECT` from
+`current_inventory`. The server running the platform must be able to reach the MySQL server.
 
 ## 3. eBay developer account
 

@@ -8,12 +8,13 @@ const config: NextConfig = {
     '@emp/core',
     '@emp/db',
     '@emp/ebay',
+    '@emp/inventory',
     '@emp/mail',
     '@emp/onboarding',
     '@emp/payouts',
     '@emp/salsify',
   ],
-  serverExternalPackages: ['postgres'],
+  serverExternalPackages: ['postgres', 'mysql2'],
 };
 
 export default config;

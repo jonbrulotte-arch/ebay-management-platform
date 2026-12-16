@@ -1,3 +1,4 @@
+import { inventoryConfigFromEnv, mysqlInventory } from '@emp/inventory';
 import type { BackupConfig } from '@emp/backup';
 import { loadEnv, requireEnv, type Env } from '@emp/config';
 import { createDb, DbTokenStore, type Db } from '@emp/db';
@@ -40,12 +41,17 @@ export function createContext(env: Env = loadEnv()): Context {
       clientSecret: requireEnv(env, 'EBAY_CLIENT_SECRET'),
       ruName: requireEnv(env, 'EBAY_RU_NAME'),
     });
+  const invConfig = inventoryConfigFromEnv();
+  const inventory = invConfig ? mysqlInventory(invConfig) : null;
   const userToken = () =>
     getUserAccessToken(new DbTokenStore(db, requireEnv(env, 'TOKEN_ENCRYPTION_KEY')), ebayOAuth());
   return {
     env,
     db,
-    close: () => sql.end(),
+    close: async () => {
+      await inventory?.close();
+      await sql.end();
+    },
     salsify: () =>
       new SalsifyClient({
         orgId: requireEnv(env, 'SALSIFY_ORG_ID'),
@@ -85,6 +91,7 @@ export function createContext(env: Env = loadEnv()): Context {
         trading: new TradingClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
         fetchAspects: (categoryId) => taxonomy.aspects(categoryId),
         listId: env.SALSIFY_ONBOARDING_LIST_ID,
+        inventory,
       };
     },
     backupConfig: () => ({

@@ -15,6 +15,7 @@ COPY packages/config/package.json packages/config/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
 COPY packages/ebay/package.json packages/ebay/
+COPY packages/inventory/package.json packages/inventory/
 COPY packages/mail/package.json packages/mail/
 COPY packages/onboarding/package.json packages/onboarding/
 COPY packages/payouts/package.json packages/payouts/

@@ -8,7 +8,7 @@ import {
 import { F, pickLocale } from '@emp/salsify';
 import { AXIS_CANDIDATES, BLOCKING_STATUSES, OF } from './fields';
 import type { OnboardingSettings } from './settings';
-import { renderTemplate, TemplateError } from './template';
+import { renderTemplate, templateFields, TemplateError } from './template';
 
 export type Raw = Record<string, unknown>;
 
@@ -36,6 +36,10 @@ export interface MapContext {
   aspects?: CategoryAspect[] | null;
   /** Variation listings: a name for the family, e.g. the Salsify parent's Item Name. */
   familyName?: string | null;
+  /** Where the listing ships from, when warehouse inventory picked a site (else Settings). */
+  shipFrom?: { postalCode: string; location: string } | null;
+  /** Live eBay listings of Salsify products, by Salsify ID, for "Related Items". */
+  related?: Map<string, { title: string; url: string }>;
 }
 
 export interface MappedListing {
@@ -93,6 +97,10 @@ export function withInheritance(raw: Raw, byId: (id: string) => Raw | undefined)
   const merged: Raw = {};
   for (const level of chain.reverse())
     for (const [k, v] of Object.entries(level)) if (!isEmpty(v)) merged[k] = v;
+  // Asset IDs (Video, Sizing Chart…) may point at a parent's assets, so keep every level's.
+  merged[OF.digitalAssets] = chain.flatMap((l) =>
+    Array.isArray(l[OF.digitalAssets]) ? (l[OF.digitalAssets] as unknown[]) : [],
+  );
   // Identity is always the product's own.
   for (const k of [F.id, OF.parentId, OF.level, F.ebayId, F.updatedAt, F.version])
     merged[k] = raw[k];
@@ -304,12 +312,99 @@ function specificsFor(
   return specifics;
 }
 
-function descriptionFor(raw: Raw, ctx: MapContext, title: string, problems: Problem[]): string {
-  const brand = displayBrand(raw, ctx.settings);
+/** URL of a Salsify digital asset by ID (values like Video hold asset IDs), or a URL as is. */
+function assetUrl(raw: Raw, idOrUrl: string): string | null {
+  if (/^https?:\/\//i.test(idOrUrl)) return idOrUrl;
+  const assets = Array.isArray(raw[OF.digitalAssets]) ? (raw[OF.digitalAssets] as Raw[]) : [];
+  const a = assets.find((x) => x && x['salsify:id'] === idOrUrl);
+  return typeof a?.['salsify:url'] === 'string' ? a['salsify:url'] : null;
+}
+
+/** A Salsify image padded to 2000×2000, as SALSIFY_TRANSFORM_ASSET_URL(…, "c_pad,w_2000,h_2000"). */
+export function padded2000(url: string): string {
+  return url.replace(/(\/image\/upload\/(?:s--[^/]+--\/)?)/, '$1c_pad%2Cw_2000%2Ch_2000/');
+}
+
+/** "LARGE CAPACITY - holds 1,500 lb" → label "LARGE CAPACITY", text "holds 1,500 lb". */
+export function splitBullet(bullet: string): { label: string; text: string } {
+  const i = bullet.indexOf(' - ');
+  return i > 0
+    ? { label: bullet.slice(0, i).trim(), text: bullet.slice(i + 3).trim() }
+    : { label: '', text: bullet.trim() };
+}
+
+const money = (n: number) => `$${n.toFixed(2)}`;
+
+type DescribedDraft = Pick<ListingDraft, 'title' | 'price' | 'variations'>;
+
+/** Values the description template can use besides Salsify properties (see template.ts). */
+export function descriptionValues(
+  raw: Raw,
+  ctx: MapContext,
+  draft: DescribedDraft,
+): Record<string, unknown> {
+  const prices = draft.variations
+    ? draft.variations.items.map((i) => i.price).filter((p) => p > 0)
+    : draft.price
+      ? [draft.price]
+      : [];
+  const lo = Math.min(...prices);
+  const hi = Math.max(...prices);
+  const images = picturesFor(raw);
+  const brand = text(raw, F.brand);
+  const logos = ctx.settings.brandLogos;
+  const logoKey = brand
+    ? (Object.keys(logos).find((k) => k === brand) ??
+      Object.keys(logos).find((k) => k.toLowerCase() === brand.toLowerCase()))
+    : undefined;
+  const chart = list(raw, OF.sizingChart)
+    .map((v) => assetUrl(raw, v))
+    .find((u): u is string => !!u);
+  const prop65 = value(raw, OF.needsProp65);
+  return {
+    title: draft.title,
+    brand: displayBrand(raw, ctx.settings),
+    brandLogo: logoKey ? logos[logoKey] : '',
+    price: !prices.length ? '' : lo === hi ? money(lo) : `${money(lo)} - ${money(hi)}`,
+    ebayId: text(raw, F.ebayId) ?? '',
+    image1: images[0] ?? '',
+    image2: images[1] ?? '',
+    image3: images[2] ?? '',
+    sizingChart: chart ? padded2000(chart) : '',
+    prop65: prop65 === true || String(prop65).toLowerCase() === 'yes',
+    features: list(raw, OF.featureBullets).map(splitBullet),
+    videos: list(raw, OF.video)
+      .map((v) => assetUrl(raw, v))
+      .filter((u): u is string => !!u),
+    relatedProducts: list(raw, OF.relatedItems)
+      .map((id) => ctx.related?.get(id))
+      .filter((r): r is { title: string; url: string } => !!r),
+  };
+}
+
+/** Render the description, then squish whitespace and force https, as the Salsify formula did. */
+function descriptionFor(
+  raw: Raw,
+  ctx: MapContext,
+  draft: DescribedDraft,
+  problems: Problem[],
+): string {
+  const tpl = ctx.settings.descriptionTemplate;
   try {
-    return renderTemplate(ctx.settings.descriptionTemplate, (name) =>
-      name === 'title' ? title : name === 'brand' ? brand : value(raw, name),
-    ).trim();
+    const own = descriptionValues(raw, ctx, draft);
+    const html = renderTemplate(tpl, (name) =>
+      Object.hasOwn(own, name) ? own[name] : value(raw, name),
+    );
+    if (!own.brandLogo && templateFields(tpl).includes('brandLogo'))
+      problems.push({
+        field: 'description',
+        message: `No logo for brand "${text(raw, F.brand) ?? '(none)'}": add one under Brand logos in Settings`,
+        severity: 'warning',
+      });
+    return html
+      .replace(/\s+/g, ' ')
+      .replace(/http:\/\//g, 'https://')
+      .trim();
   } catch (e) {
     problems.push({
       field: 'description',
@@ -349,9 +444,9 @@ function common(raw: Raw, ctx: MapContext, overrides: ListingOverrides, problems
       paymentProfileId: settings.paymentPolicyId,
     },
     location: {
-      postalCode: settings.postalCode,
+      postalCode: ctx.shipFrom?.postalCode ?? settings.postalCode,
       country: 'US',
-      location: settings.location || undefined,
+      location: (ctx.shipFrom ? ctx.shipFrom.location : settings.location) || undefined,
     },
   };
 }
@@ -390,7 +485,7 @@ export function mapSingle(
   const draft: ListingDraft = {
     sku: text(raw, F.partNumber),
     title,
-    descriptionHtml: descriptionFor(raw, ctx, title, problems),
+    descriptionHtml: '',
     categoryId: c.categoryId,
     conditionId: 1000,
     currency: 'USD',
@@ -402,6 +497,7 @@ export function mapSingle(
     sellerProfiles: c.sellerProfiles,
     location: c.location,
   };
+  draft.descriptionHtml = descriptionFor(raw, ctx, draft, problems);
   if (!draft.upc)
     problems.push({
       field: 'upc',
@@ -572,7 +668,7 @@ export function mapVariation(
   const draft: ListingDraft = {
     sku: null,
     title,
-    descriptionHtml: descriptionFor(first, ctx, title, problems),
+    descriptionHtml: '',
     categoryId: c.categoryId,
     conditionId: 1000,
     currency: 'USD',
@@ -582,6 +678,7 @@ export function mapVariation(
     location: c.location,
     variations: { axes: axisValues, items, pictures },
   };
+  draft.descriptionHtml = descriptionFor(first, ctx, draft, problems);
   return {
     draft,
     problems: finish(draft, problems),

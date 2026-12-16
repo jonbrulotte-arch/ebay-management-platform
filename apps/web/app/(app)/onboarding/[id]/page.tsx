@@ -249,6 +249,9 @@ export default async function ListingPage({
                 </>
               )}
               <Fact label="Shipping policy">{d.sellerProfiles.shippingProfileId || '—'}</Fact>
+              <Fact label="Ships from">
+                {[d.location?.postalCode, d.location?.location].filter(Boolean).join(', ') || '—'}
+              </Fact>
               <Fact label="Return / payment policy">
                 {d.sellerProfiles.returnProfileId || '—'} /{' '}
                 {d.sellerProfiles.paymentProfileId || '—'}

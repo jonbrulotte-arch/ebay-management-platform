@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatAxisValues, formatSpecifics, parseAxisValues, parseSpecifics } from './parse';
-import { NONE, parseSettingsForm } from './settings/parse';
+import { formatSites, NONE, parseSettingsForm, parseSites } from './settings/parse';
 
 describe('board field parsers', () => {
   it('parses item specifics, including removals', () => {
@@ -70,5 +70,20 @@ describe('onboarding settings form', () => {
       ),
     ).toHaveProperty('error');
     expect(parseSettingsForm(form([['autoPublishPerRun', '0']]))).toHaveProperty('error');
+  });
+});
+
+describe('warehouse sites', () => {
+  it('parses site = ZIP, city, state and round-trips', () => {
+    const sites = parseSites('0 = 53186, Waukesha, WI\n3 = 89115');
+    expect(sites).toEqual({
+      '0': { postalCode: '53186', location: 'Waukesha, WI' },
+      '3': { postalCode: '89115', location: '' },
+    });
+    expect(parseSites(formatSites(sites as never))).toEqual(sites);
+  });
+  it('rejects a bad site number or ZIP code', () => {
+    expect(parseSites('east = 53186')).toHaveProperty('error');
+    expect(parseSites('0 = Waukesha, WI')).toHaveProperty('error');
   });
 });

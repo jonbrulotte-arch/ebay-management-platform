@@ -23,6 +23,11 @@ export const OF = {
   whatsInTheBox: "What's in the Box",
   prop65Text: 'Prop 65 Text',
   needsProp65: 'Needs Prop 65 Warning?',
+  featureBullets: 'Feature Bullets',
+  video: 'Video',
+  sizingChart: 'Sizing Chart',
+  relatedItems: 'Related Items',
+  digitalAssets: 'salsify:digital_assets',
 } as const;
 
 /** Properties that can be a variation axis, in priority order (the first of equivalent axes wins). */

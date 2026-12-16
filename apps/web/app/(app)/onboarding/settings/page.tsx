@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import type { BusinessPolicy, PolicyKind } from '@emp/ebay';
+import { inventoryConfigFromEnv } from '@emp/inventory';
 import {
   categoriesUsedByJspCategory,
   categoryDetails,
@@ -25,7 +26,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { requireUser } from '@/lib/auth';
 import { db, policiesClient } from '@/lib/server';
 import { refreshCategories, saveSettings } from './actions';
-import { formatPairs, NONE } from './parse';
+import { formatPairs, formatSites, NONE } from './parse';
 
 export const metadata: Metadata = { title: 'Onboarding settings' };
 export const dynamic = 'force-dynamic';
@@ -86,6 +87,7 @@ export default async function OnboardingSettingsPage({
   searchParams: Promise<{ ok?: string; error?: string }>;
 }) {
   await requireUser('onboarding.settings');
+  const inventoryReady = inventoryConfigFromEnv() !== null;
   const notice = await searchParams;
   const [settings, vocab] = await Promise.all([
     getOnboardingSettings(db()),
@@ -217,6 +219,27 @@ export default async function OnboardingSettingsPage({
                 <Input id="location" name="location" defaultValue={settings.location} />
               </div>
             </div>
+            <div className="max-w-xl">
+              <Label htmlFor="shipFromSites" optional>
+                Ship from the warehouse with the most stock
+              </Label>
+              <Textarea
+                id="shipFromSites"
+                name="shipFromSites"
+                rows={3}
+                className="font-mono text-xs"
+                placeholder={'0 = 53186, Waukesha, WI\n1 = 89115, Las Vegas, NV'}
+                defaultValue={formatSites(settings.shipFromSites)}
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                One per line: inventory site number (0 for quantitysite0) = ZIP code, city, state.
+                Each listing ships from the site with the most available stock (quantity minus
+                allocated); the ZIP code above is used when no site has stock.{' '}
+                {inventoryReady
+                  ? 'The inventory database is set up.'
+                  : 'The inventory database is not set up yet (MANGO_DB_HOST in .env), so the ZIP code above is always used.'}
+              </p>
+            </div>
           </CardContent>
         </Card>
 
@@ -345,6 +368,20 @@ export default async function OnboardingSettingsPage({
               </p>
             </div>
             <div>
+              <Label htmlFor="brandLogos">Brand logos</Label>
+              <Textarea
+                id="brandLogos"
+                name="brandLogos"
+                rows={5}
+                className="font-mono text-xs"
+                defaultValue={formatPairs(settings.brandLogos)}
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                One per line: Salsify brand = logo image address, shown at the top of the
+                description ({'{{brandLogo}}'}).
+              </p>
+            </div>
+            <div>
               <Label htmlFor="descriptionTemplate">Description template (HTML)</Label>
               <Textarea
                 id="descriptionTemplate"
@@ -356,8 +393,11 @@ export default async function OnboardingSettingsPage({
               <p className="mt-1 text-xs text-gray-500">
                 {'{{Property Name}}'} inserts a Salsify value (escaped); {'{{{Property}}}'} inserts
                 HTML as is; {'{{#if Property}}…{{else}}…{{/if}}'} and{' '}
-                {'{{#each Feature Bullets}}<li>{{this}}</li>{{/each}}'}. Also {'{{title}}'} and{' '}
-                {'{{brand}}'}.
+                {'{{#each Feature Bullets}}<li>{{this}}</li>{{/each}}'}; add limit=3 after the name
+                to stop after 3. Also worked out per listing: title, brand, brandLogo, price,
+                ebayId, image1 to image3, sizingChart, prop65, features (each with this.label and
+                this.text, split at &quot; - &quot;), videos and relatedProducts (each with
+                this.title and this.url, live listings only).
               </p>
               <label className="mt-2 flex items-center gap-2 text-sm text-gray-700">
                 <input
@@ -365,7 +405,7 @@ export default async function OnboardingSettingsPage({
                   name="resetTemplate"
                   className="h-4 w-4 rounded border-gray-300"
                 />
-                Reset to the default template
+                Reset to the store template
               </label>
             </div>
           </CardContent>

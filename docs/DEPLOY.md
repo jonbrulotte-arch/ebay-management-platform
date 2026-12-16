@@ -465,8 +465,29 @@ Products on the Salsify onboarding smart list (`SALSIFY_ONBOARDING_LIST_ID`) app
 Suggested rollout: dry-run about 20 listings, publish 5 by hand and check them on eBay, then 50,
 then turn on auto-publish. Every check, edit, publish and write-back is in the audit log.
 
-The listing description comes from the template in Onboarding → Settings. The current one is a
-plain placeholder until the store's own Salsify description blocks are converted into it.
+**Description.** The listing description comes from the template in Onboarding → Settings. It
+is the store's own eBay layout, converted from the two Salsify formula blocks, and fills in the
+same things:
+
+- **Header:** the brand logo, from **Brand logos** in Settings (pre-filled from `LOGOS.xlsx`).
+- **Main section:** the title, the price, the first three Feature Bullets and the
+  Marketplace Image URLs.
+- **Description tab:** the Product Description, up to nine bullets, the Sizing Chart (or the
+  third image), the Prop 65 warning image, up to three Videos and up to 30 Related Items.
+- **Delivery & Returns, Warranty and About RAK tabs:** fixed text, as before.
+
+Related products link only to Related Items that are live on eBay, taken from the nightly
+listing sync. The Salsify formula used `lookup_database.xlsx` for this. A listing's page shows a
+preview of its description. **Reset to the store template** in Settings restores the template if
+an edit goes wrong.
+
+**Ship-from warehouse.** Listings ship from the warehouse with the most available stock: the
+site's quantity minus its allocated quantity in `current_inventory`, read from the inventory
+database (`MANGO_DB_*` in `.env`, `docs/SETUP.md` §2). For a variation listing, the stock of its
+products is added up. List the sites in Onboarding → Settings, one per line as
+`site number = ZIP, City, ST`, for example `0 = 53186, Waukesha, WI` for `quantitysite0`. The
+item location ZIP in Settings is used when no listed site has stock, or the database can't be
+reached; the listing then shows a warning. Each listing page shows where it ships from.
 
 ### Backups and restore
 

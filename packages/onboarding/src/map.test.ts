@@ -16,6 +16,9 @@ import {
   type OnboardingSettings,
 } from './settings';
 import { renderTemplate, templateFields, TemplateError } from './template';
+import { pickShipFrom } from './inventory';
+import { descriptionValues, padded2000, splitBullet } from './map';
+import { PLACEHOLDER_DESCRIPTION_TEMPLATE } from './template';
 
 const settings: OnboardingSettings = {
   ...DEFAULT_ONBOARDING_SETTINGS,
@@ -76,9 +79,13 @@ describe('mapSingle', () => {
     });
     expect(categorySource).toBe('jsp-category');
     expect(shipMethod).toBe('UPS Ground');
-    expect(draft.descriptionHtml).toContain('<li>MULTI-USE - Ideal</li>');
-    expect(draft.descriptionHtml).toContain('Long-lasting &lt;b&gt;markers&lt;/b&gt; &amp; more.');
-    expect(draft.descriptionHtml).toContain('WARNING: Cancer');
+    // The store template: bullets split at " - ", Product Description as HTML, Prop 65 image.
+    expect(draft.descriptionHtml).toContain('<LI><b>MULTI-USE</b> - Ideal</LI><LI>NO LEAD</LI>');
+    expect(draft.descriptionHtml).toContain('Long-lasting <b>markers</b> & more.');
+    expect(draft.descriptionHtml).toContain('Prop65Warning.jpg');
+    expect(draft.descriptionHtml).toContain('<span class="price">$49.99</span>');
+    expect(draft.descriptionHtml).toContain('LOGO_Steelman_logo_TM_Black_750x140.png');
+    expect(draft.descriptionHtml).not.toMatch(/http:\/\/|\n|\s{2}/);
   });
 
   it('prefers the eBay Item Title and Salsify category when present', () => {
@@ -325,5 +332,176 @@ describe('settings', () => {
     expect(s.autoPublishPerRun).toBe(200);
     expect(s.shippingPolicyByShipMethod).toEqual({ UPS: '1' });
     expect(s.brandNames.STEELMAN).toBe('Steelman');
+  });
+});
+
+describe('description fields', () => {
+  const assets = [
+    { 'salsify:id': 'vid1', 'salsify:url': 'https://images.salsify.com/video/upload/s--x--/v.mp4' },
+    {
+      'salsify:id': 'chart1',
+      'salsify:url': 'https://images.salsify.com/image/upload/s--AbC--/chart.jpg',
+    },
+  ];
+  const product: Raw = {
+    ...crayons,
+    Brand: 'dewalt',
+    Video: ['vid1', 'missing'],
+    'Sizing Chart': 'chart1',
+    'Related Items': ['R1', 'R2', 'R3'],
+    'Needs Prop 65 Warning?': false,
+    'Marketplace Image URLs': ['http://images.salsify.com/a.jpg'],
+    'salsify:digital_assets': assets,
+  };
+  const related = new Map([
+    ['R1', { title: 'Rack', url: 'https://www.ebay.com/itm/1' }],
+    ['R3', { title: 'Straps', url: 'https://www.ebay.com/itm/3' }],
+  ]);
+
+  it('works out the values the Salsify formulas computed', () => {
+    const v = descriptionValues(product, { settings, related }, { title: 'T', price: 12.5 });
+    expect(v).toMatchObject({
+      title: 'T',
+      price: '$12.50',
+      brandLogo: expect.stringContaining('DeWalt_fullcolor'),
+      image1: 'https://images.salsify.com/a.jpg',
+      image2: '',
+      sizingChart:
+        'https://images.salsify.com/image/upload/s--AbC--/c_pad%2Cw_2000%2Ch_2000/chart.jpg',
+      prop65: false,
+      videos: ['https://images.salsify.com/video/upload/s--x--/v.mp4'],
+      relatedProducts: [
+        { title: 'Rack', url: 'https://www.ebay.com/itm/1' },
+        { title: 'Straps', url: 'https://www.ebay.com/itm/3' },
+      ],
+    });
+  });
+
+  it('shows a price range for variations', () => {
+    const v = descriptionValues(
+      product,
+      { settings },
+      {
+        title: 'T',
+        variations: {
+          axes: [],
+          items: [
+            { sku: 'a', price: 9, quantity: 1, specifics: {} },
+            { sku: 'b', price: 14.99, quantity: 1, specifics: {} },
+          ],
+        },
+      },
+    );
+    expect(v.price).toBe('$9.00 - $14.99');
+  });
+
+  it('splits bullets and pads images like the formulas', () => {
+    expect(splitBullet('A - b - c')).toEqual({ label: 'A', text: 'b - c' });
+    expect(splitBullet('No label')).toEqual({ label: '', text: 'No label' });
+    expect(padded2000('https://images.salsify.com/image/upload/x.jpg')).toBe(
+      'https://images.salsify.com/image/upload/c_pad%2Cw_2000%2Ch_2000/x.jpg',
+    );
+  });
+
+  it('renders videos, sizing chart and related products, and warns about a missing logo', () => {
+    const { draft, problems } = mapSingle(
+      { ...product, Brand: 'NO SUCH BRAND' },
+      { settings, related },
+    );
+    expect(draft.descriptionHtml).toContain('<source src="https://images.salsify.com/video/');
+    expect(draft.descriptionHtml).toContain('c_pad%2Cw_2000%2Ch_2000/chart.jpg');
+    expect(draft.descriptionHtml).toContain(
+      '<LI><a href="https://www.ebay.com/itm/1">Rack</a></LI><LI><a href="https://www.ebay.com/itm/3">Straps</a></LI>',
+    );
+    expect(draft.descriptionHtml).not.toContain('Prop65Warning');
+    expect(draft.descriptionHtml).not.toContain('headlogo');
+    expect(problems).toContainEqual(
+      expect.objectContaining({ field: 'description', severity: 'warning' }),
+    );
+  });
+
+  it("keeps a parent's assets when a child has its own", () => {
+    const parent: Raw = { 'salsify:id': 'P', 'salsify:digital_assets': assets, Video: 'vid1' };
+    const child: Raw = {
+      'salsify:id': 'C',
+      'salsify:parent_id': 'P',
+      'salsify:digital_assets': [{ 'salsify:id': 'own', 'salsify:url': 'https://x/own.jpg' }],
+    };
+    const merged = withInheritance(child, (id) => (id === 'P' ? parent : undefined));
+    const v = descriptionValues(merged, { settings }, { title: 'T', price: 1 });
+    expect(v.videos).toEqual(['https://images.salsify.com/video/upload/s--x--/v.mp4']);
+  });
+
+  it('uses the ship-from site for the item location', () => {
+    const { draft } = mapSingle(crayons, {
+      settings,
+      shipFrom: { postalCode: '89115', location: 'Las Vegas, NV' },
+    });
+    expect(draft.location).toEqual({
+      postalCode: '89115',
+      country: 'US',
+      location: 'Las Vegas, NV',
+    });
+  });
+});
+
+describe('template additions', () => {
+  it('limits loops and reads fields of the current item', () => {
+    const out = renderTemplate(
+      '{{#each xs limit=2}}[{{#if this.a}}{{this.a}}{{else}}-{{/if}}]{{/each}}',
+      (n) => (n === 'xs' ? [{ a: 'x' }, { a: '' }, { a: 'z' }] : undefined),
+    );
+    expect(out).toBe('[x][-]');
+    expect(templateFields('{{#each xs limit=2}}{{this.a}}{{/each}}')).toEqual(['xs']);
+  });
+
+  it('replaces the old placeholder template with the store template', () => {
+    expect(
+      normalizeOnboardingSettings({ descriptionTemplate: PLACEHOLDER_DESCRIPTION_TEMPLATE })
+        .descriptionTemplate,
+    ).toBe(DEFAULT_ONBOARDING_SETTINGS.descriptionTemplate);
+    expect(normalizeOnboardingSettings({ descriptionTemplate: 'mine' }).descriptionTemplate).toBe(
+      'mine',
+    );
+  });
+});
+
+describe('ship-from site', () => {
+  const sites = {
+    '0': { postalCode: '53186', location: 'Waukesha, WI' },
+    '1': { postalCode: '89115', location: 'Las Vegas, NV' },
+  };
+  it('picks the configured site with the most stock, summed over products', () => {
+    expect(
+      pickShipFrom(
+        [
+          [
+            { site: '0', available: 5 },
+            { site: '1', available: 3 },
+            { site: '3', available: 99 },
+          ],
+          [
+            { site: '0', available: -2 },
+            { site: '1', available: 4 },
+          ],
+        ],
+        sites,
+      ),
+    ).toEqual({ site: '1', available: 7, postalCode: '89115', location: 'Las Vegas, NV' });
+  });
+  it('breaks ties toward the lower site and returns null with no stock', () => {
+    expect(
+      pickShipFrom(
+        [
+          [
+            { site: '1', available: 4 },
+            { site: '0', available: 4 },
+          ],
+        ],
+        sites,
+      )?.site,
+    ).toBe('0');
+    expect(pickShipFrom([[{ site: '0', available: 0 }]], sites)).toBeNull();
+    expect(pickShipFrom([], sites)).toBeNull();
   });
 });

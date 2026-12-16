@@ -20,8 +20,10 @@ import {
 import { F, type RawProduct } from '@emp/salsify';
 import { invalidCategories } from './categories';
 import { OF } from './fields';
+import { pickShipFrom, type InventoryReader, type ShipFromChoice } from './inventory';
 import {
   hasErrors,
+  list,
   mapSingle,
   mapVariation,
   skipReason,
@@ -50,6 +52,8 @@ export interface OnboardingDeps {
   fetchAspects: (categoryId: string) => Promise<CategoryAspect[]>;
   /** Salsify onboarding smart list ID (SALSIFY_ONBOARDING_LIST_ID). */
   listId: string | undefined;
+  /** Warehouse stock (MANGO_DB_*), to ship from the site with the most; null if not set up. */
+  inventory?: InventoryReader | null;
   now?: () => Date;
 }
 
@@ -131,6 +135,68 @@ async function loadRaw(db: Db, ids: string[]): Promise<Map<string, Raw>> {
       .filter((p): p is string => typeof p === 'string' && !out.has(p));
   }
   return out;
+}
+
+/**
+ * Live eBay listings of the given Salsify products (by their eBay ID), for the description's
+ * Related Products. Products not live on eBay are left out.
+ */
+export async function relatedListings(
+  db: Db,
+  salsifyIds: string[],
+): Promise<Map<string, { title: string; url: string }>> {
+  const out = new Map<string, { title: string; url: string }>();
+  const ids = [...new Set(salsifyIds)];
+  if (!ids.length) return out;
+  const rows = await db
+    .select({
+      id: salsifyProduct.salsifyId,
+      title: ebayListing.title,
+      itemId: ebayListing.itemId,
+    })
+    .from(salsifyProduct)
+    .innerJoin(ebayListing, sql`${ebayListing.itemId} = trim(${salsifyProduct.raw}->>${F.ebayId})`)
+    .where(and(inArray(salsifyProduct.salsifyId, ids), eq(ebayListing.active, true)));
+  for (const r of rows)
+    if (r.title) out.set(r.id, { title: r.title, url: `https://www.ebay.com/itm/${r.itemId}` });
+  return out;
+}
+
+/** Where a listing ships from: the configured site with the most stock, or null for Settings. */
+async function shipFromFor(
+  deps: OnboardingDeps,
+  settings: OnboardingSettings,
+  partNumbers: string[],
+): Promise<{ choice: ShipFromChoice | null; problem: Problem | null }> {
+  const sites = Object.keys(settings.shipFromSites);
+  if (!deps.inventory || !sites.length || !partNumbers.length)
+    return { choice: null, problem: null };
+  try {
+    const stock = await deps.inventory.stockBySite(partNumbers, sites);
+    const choice = pickShipFrom(
+      partNumbers.map((p) => stock.get(p.trim().toUpperCase()) ?? []),
+      settings.shipFromSites,
+    );
+    return {
+      choice,
+      problem: choice
+        ? null
+        : {
+            field: 'location',
+            message: 'No warehouse site has stock; using the item location in Settings',
+            severity: 'warning',
+          },
+    };
+  } catch (e) {
+    return {
+      choice: null,
+      problem: {
+        field: 'location',
+        message: `Could not read warehouse inventory (${e instanceof Error ? e.message : String(e)}); using the item location in Settings`,
+        severity: 'warning',
+      },
+    };
+  }
 }
 
 const parentOf = (raw: Raw) =>
@@ -397,10 +463,20 @@ export async function mapListing(
   const firstParent = m.find((x) => x.parentId)?.parentId;
   const parent = firstParent ? raws.get(firstParent) : undefined;
   const familyName = parent ? text(parent, F.itemName) : null;
+  const shipFrom = await shipFromFor(
+    deps,
+    s,
+    m.map((x) => x.partNumber).filter((p): p is string => !!p),
+  );
+  const related = await relatedListings(
+    db,
+    merged.flatMap((r) => list(r, OF.relatedItems)),
+  );
+  const ctx = { settings: s, shipFrom: shipFrom.choice, related };
   const run = (aspects: CategoryAspect[] | null) =>
     row.kind === 'variation'
-      ? mapVariation(merged, { settings: s, aspects, familyName }, overrides)
-      : mapSingle(merged[0]!, { settings: s, aspects }, overrides);
+      ? mapVariation(merged, { ...ctx, aspects, familyName }, overrides)
+      : mapSingle(merged[0]!, { ...ctx, aspects }, overrides);
 
   // Map once to learn the category, then again with that category's eBay item specifics.
   let mapped = run(null);
@@ -411,6 +487,7 @@ export async function mapListing(
     if (a.aspects) mapped = run(a.aspects);
   }
   if (extra) mapped.problems.push(extra);
+  if (shipFrom.problem) mapped.problems.push(shipFrom.problem);
   if (mapped.draft.categoryId && (await invalidCategories(db, [mapped.draft.categoryId])).length)
     mapped.problems.push({
       field: 'categoryId',

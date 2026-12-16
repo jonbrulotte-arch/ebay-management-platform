@@ -1,3 +1,4 @@
+import { inventoryConfigFromEnv, mysqlInventory } from '@emp/inventory';
 import 'server-only';
 import type { BackupConfig } from '@emp/backup';
 import { loadEnv, requireEnv } from '@emp/config';
@@ -13,7 +14,7 @@ import {
   TaxonomyClient,
   TradingClient,
 } from '@emp/ebay';
-import type { OnboardingDeps } from '@emp/onboarding';
+import type { InventoryReader, OnboardingDeps } from '@emp/onboarding';
 import { SalsifyClient } from '@emp/salsify';
 import { GraphMailer } from '@emp/mail';
 import type { PayoutDeps } from '@emp/payouts';
@@ -96,6 +97,16 @@ function userRest() {
  * Clients for onboarding actions on the board. Built on first use, so checking a listing works
  * without Salsify credentials and only the actions that need Salsify or eBay report them missing.
  */
+const globalInventory = globalThis as unknown as { empInventory?: InventoryReader | null };
+/** The warehouse inventory reader (MANGO_DB_*), one pool per server process; null if not set. */
+function inventory(): InventoryReader | null {
+  if (globalInventory.empInventory === undefined) {
+    const config = inventoryConfigFromEnv();
+    globalInventory.empInventory = config ? mysqlInventory(config) : null;
+  }
+  return globalInventory.empInventory;
+}
+
 export function onboardingDeps(): OnboardingDeps {
   const env = loadEnv();
   let salsify: SalsifyClient | undefined;
@@ -124,6 +135,7 @@ export function onboardingDeps(): OnboardingDeps {
     },
     fetchAspects: (categoryId) => taxonomy.aspects(categoryId),
     listId: env.SALSIFY_ONBOARDING_LIST_ID,
+    inventory: inventory(),
   };
 }
 

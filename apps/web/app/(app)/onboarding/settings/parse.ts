@@ -1,4 +1,4 @@
-import type { OnboardingSettings } from '@emp/onboarding';
+import type { OnboardingSettings, ShipFromSite } from '@emp/onboarding';
 
 /** Radix Select cannot hold an empty value, so "no policy" is sent as this. */
 export const NONE = '__none__';
@@ -24,6 +24,28 @@ export function parsePairs(text: string): Record<string, string> {
 export function formatPairs(m: Record<string, string>): string {
   return Object.entries(m)
     .map(([k, v]) => `${k} = ${v}`)
+    .join('\n');
+}
+
+/** "0 = 53186, Waukesha, WI" per line: warehouse site number = ZIP code, then city and state. */
+export function parseSites(text: string): Record<string, ShipFromSite> | { error: string } {
+  const out: Record<string, ShipFromSite> = {};
+  for (const [site, rest] of Object.entries(parsePairs(text))) {
+    if (!/^\d{1,2}$/.test(site))
+      return { error: `Warehouse site "${site}" must be a site number, e.g. 0 for quantitysite0.` };
+    const [zip = '', ...place] = rest.split(',').map((x) => x.trim());
+    if (!/^\d{5}(-\d{4})?$/.test(zip))
+      return {
+        error: `Warehouse site ${site}: start with its ZIP code, e.g. ${site} = 53186, Waukesha, WI.`,
+      };
+    out[site] = { postalCode: zip, location: place.filter(Boolean).join(', ') };
+  }
+  return out;
+}
+
+export function formatSites(m: Record<string, ShipFromSite>): string {
+  return Object.entries(m)
+    .map(([k, v]) => `${k} = ${[v.postalCode, v.location].filter(Boolean).join(', ')}`)
     .join('\n');
 }
 
@@ -57,18 +79,26 @@ export function parseSettingsForm(
     categoryByJspCategory[k] = v;
   }
 
+  const shipFromSites = parseSites(String(form.get('shipFromSites') ?? ''));
+  if ('error' in shipFromSites) return { error: String(shipFromSites.error) };
+  const brandLogos = parsePairs(String(form.get('brandLogos') ?? ''));
+  for (const [brand, url] of Object.entries(brandLogos))
+    if (!/^https?:\/\//i.test(url)) return { error: `Logo for ${brand} must be a web address.` };
+
   return {
     settings: {
       autoPublish: form.get('autoPublish') === 'on',
       autoPublishPerRun: perRun,
       postalCode,
       location: String(form.get('location') ?? '').trim(),
+      shipFromSites: shipFromSites as Record<string, ShipFromSite>,
       returnPolicyId: policy(form.get('returnPolicyId')),
       paymentPolicyId: policy(form.get('paymentPolicyId')),
       defaultShippingPolicyId: policy(form.get('defaultShippingPolicyId')),
       shippingPolicyByShipMethod,
       categoryByJspCategory,
       brandNames: parsePairs(String(form.get('brandNames') ?? '')),
+      brandLogos,
       descriptionTemplate: String(form.get('descriptionTemplate') ?? ''),
     },
   };
