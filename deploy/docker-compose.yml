@@ -12,6 +12,10 @@ x-app: &app
     DATABASE_URL: postgres://emp:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env (see docs/DEPLOY.md section 3)}@postgres:5432/emp
     BACKUP_DIR: /backups
   restart: unless-stopped
+  # host.docker.internal is this server (Docker's bridge address, 172.17.0.1), for services that
+  # listen there, such as the inventory database tunnel (docs/SETUP.md §2).
+  extra_hosts:
+    - 'host.docker.internal:host-gateway'
   depends_on:
     postgres:
       condition: service_healthy

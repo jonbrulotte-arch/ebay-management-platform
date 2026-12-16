@@ -37,6 +37,12 @@ set `MANGO_DB_HOST`, `MANGO_DB_PORT` (default 3306), `MANGO_DB_USER`, `MANGO_DB_
 `MANGO_DB_NAME` (default `product_management`). Use a MySQL user that can only `SELECT` from
 `current_inventory`. The server running the platform must be able to reach the MySQL server.
 
+On the production server, MySQL (on ecomdbsvr) is reached through the `mango-db-tunnel` systemd
+SSH tunnel. Its usual forward, `127.0.0.1:3307`, can't be reached from containers, so the tunnel
+also listens on Docker's bridge address, `172.17.0.1:3307`. Containers reach that address as
+`host.docker.internal`, which `deploy/docker-compose.yml` maps; the rest of the network can't.
+Set `MANGO_DB_HOST=host.docker.internal` and `MANGO_DB_PORT=3307`.
+
 ## 3. eBay developer account
 
 eBay needs two public HTTPS endpoints: the Marketplace Account Deletion endpoint and the OAuth
