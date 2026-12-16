@@ -74,6 +74,9 @@ describe.skipIf(!url)('worker jobs (integration)', () => {
     ebayOAuth: () => {
       throw new Error('eBay OAuth is not used in these tests');
     },
+    backupConfig: () => {
+      throw new Error('Backups are tested in packages/backup');
+    },
     salsify: () =>
       new SalsifyClient({
         orgId: 'o',

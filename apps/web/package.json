@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@emp/auth": "workspace:*",
+    "@emp/backup": "workspace:*",
     "@emp/config": "workspace:*",
     "@emp/core": "workspace:*",
     "@emp/db": "workspace:*",

@@ -9,10 +9,12 @@
     "discovery": "tsx src/discovery.ts",
     "typecheck": "tsc -p .",
     "payout-report": "tsx src/payoutReport.ts",
-    "users": "tsx src/users.ts"
+    "users": "tsx src/users.ts",
+    "backup": "tsx src/backup.ts"
   },
   "dependencies": {
     "@emp/auth": "workspace:*",
+    "@emp/backup": "workspace:*",
     "@emp/config": "workspace:*",
     "@emp/core": "workspace:*",
     "@emp/db": "workspace:*",

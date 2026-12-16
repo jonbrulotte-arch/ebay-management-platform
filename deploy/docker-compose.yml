@@ -10,6 +10,7 @@ x-app: &app
   env_file: .env
   environment:
     DATABASE_URL: postgres://emp:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env (see docs/DEPLOY.md section 3)}@postgres:5432/emp
+    BACKUP_DIR: /backups
   restart: unless-stopped
   depends_on:
     postgres:
@@ -44,6 +45,8 @@ services:
     command: ['node_modules/.bin/next', 'start', '-p', '8022', '-H', '0.0.0.0']
     ports:
       - '8022:8022'
+    volumes:
+      - backups:/backups
     depends_on:
       postgres:
         condition: service_healthy
@@ -65,6 +68,8 @@ services:
     <<: *app
     working_dir: /app/apps/worker
     command: ['node_modules/.bin/tsx', 'src/index.ts']
+    volumes:
+      - backups:/backups
     depends_on:
       postgres:
         condition: service_healthy
@@ -73,3 +78,5 @@ services:
 
 volumes:
   pgdata:
+  # Encrypted database backups (see docs/DEPLOY.md, Backups).
+  backups:

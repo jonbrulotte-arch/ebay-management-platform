@@ -32,6 +32,9 @@ export const envSchema = z.object({
   MAIL_FROM: optional,
   /** Time zone for dates inside payout reports (eBay's own export uses Pacific time). */
   PAYOUT_REPORT_TIME_ZONE: z.string().default('America/Los_Angeles'),
+
+  /** Folder for encrypted database backups (the `backups` volume in Docker). */
+  BACKUP_DIR: z.string().default('./backups'),
 });
 
 export type Env = z.infer<typeof envSchema>;

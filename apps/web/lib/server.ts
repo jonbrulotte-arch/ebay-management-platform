@@ -1,4 +1,5 @@
 import 'server-only';
+import type { BackupConfig } from '@emp/backup';
 import { loadEnv, requireEnv } from '@emp/config';
 import { createDb, DbTokenStore } from '@emp/db';
 import {
@@ -67,4 +68,13 @@ export function mailer(): GraphMailer | undefined {
     clientSecret: env.MS_GRAPH_CLIENT_SECRET,
     sender: env.MAIL_FROM,
   });
+}
+
+export function backupConfig(): BackupConfig {
+  const env = loadEnv();
+  return {
+    databaseUrl: env.DATABASE_URL,
+    dir: env.BACKUP_DIR,
+    encryptionKey: requireEnv(env, 'TOKEN_ENCRYPTION_KEY'),
+  };
 }

@@ -1,3 +1,4 @@
+import type { BackupConfig } from '@emp/backup';
 import { loadEnv, requireEnv, type Env } from '@emp/config';
 import { createDb, DbTokenStore, type Db } from '@emp/db';
 import {
@@ -22,6 +23,7 @@ export interface Context {
   ebayOAuth: () => EbayOAuth;
   payoutDeps: () => PayoutDeps;
   mailer: () => GraphMailer;
+  backupConfig: () => BackupConfig;
 }
 
 /** Wire up clients lazily, so Salsify-only commands work before eBay is configured and vice versa. */
@@ -64,5 +66,10 @@ export function createContext(env: Env = loadEnv()): Context {
         clientSecret: requireEnv(env, 'MS_GRAPH_CLIENT_SECRET'),
         sender: requireEnv(env, 'MAIL_FROM'),
       }),
+    backupConfig: () => ({
+      databaseUrl: env.DATABASE_URL,
+      dir: env.BACKUP_DIR,
+      encryptionKey: requireEnv(env, 'TOKEN_ENCRYPTION_KEY'),
+    }),
   };
 }

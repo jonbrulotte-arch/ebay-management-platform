@@ -3,6 +3,7 @@ import type { NextConfig } from 'next';
 const config: NextConfig = {
   transpilePackages: [
     '@emp/auth',
+    '@emp/backup',
     '@emp/config',
     '@emp/core',
     '@emp/db',

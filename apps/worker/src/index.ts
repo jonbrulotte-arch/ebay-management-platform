@@ -5,6 +5,7 @@ import { createContext } from './context';
 import { syncEbayListings } from './jobs/syncEbayListings';
 import { pullDeletionNotices } from './jobs/pullDeletionNotices';
 import { runReconciliation } from './jobs/reconcile';
+import { nightlyBackupJob, verifyBackupJob } from './jobs/backup';
 import { archivePayoutReportsJob } from './jobs/payoutArchive';
 import { sendPayoutReportJob } from './jobs/payoutReport';
 import { syncSalsifyProducts } from './jobs/syncSalsify';
@@ -13,6 +14,8 @@ import { log } from './log';
 const TZ = 'America/New_York';
 
 export const JOBS = {
+  backup: { name: 'backup', cron: '30 1 * * *' }, // nightly, before the syncs
+  backupVerify: { name: 'backup-verify', cron: '30 4 1 * *' }, // 1st of the month
   salsifySync: { name: 'salsify-sync', cron: '15 2 * * *' }, // nightly full pull
   ebayListingsSync: { name: 'ebay-listings-sync', cron: '45 2 * * *' },
   reconcile: { name: 'reconcile', cron: '30 3 * * *' }, // after both syncs
@@ -29,6 +32,8 @@ boss.on('error', (err) => log('error', 'pg-boss error', { err: String(err) }));
 await boss.start();
 
 const handlers: Record<string, () => Promise<unknown>> = {
+  [JOBS.backup.name]: () => nightlyBackupJob(ctx),
+  [JOBS.backupVerify.name]: () => verifyBackupJob(ctx),
   [JOBS.salsifySync.name]: () => syncSalsifyProducts(ctx),
   [JOBS.ebayListingsSync.name]: () => syncEbayListings(ctx),
   [JOBS.reconcile.name]: () => runReconciliation(ctx),
