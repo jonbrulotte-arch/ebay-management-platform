@@ -468,40 +468,88 @@ describe('template additions', () => {
 
 describe('ship-from site', () => {
   const sites = {
-    '0': { postalCode: '53186', location: 'Waukesha, WI' },
-    '1': { postalCode: '89115', location: 'Las Vegas, NV' },
+    '0': { postalCode: '89113', location: 'Las Vegas, NV' },
+    '1': { postalCode: '89113', location: 'Las Vegas, NV' },
+    '3': { postalCode: '43125', location: 'Groveport, OH' },
   };
-  it('picks the configured site with the most stock, summed over products', () => {
+  it('adds up sites that share a ZIP code and the listing products', () => {
+    // Las Vegas: 5 + 4 (site 0) + 3 (site 1) = 12 beats Groveport's 10.
     expect(
       pickShipFrom(
         [
           [
             { site: '0', available: 5 },
             { site: '1', available: 3 },
-            { site: '3', available: 99 },
+            { site: '3', available: 10 },
           ],
           [
-            { site: '0', available: -2 },
-            { site: '1', available: 4 },
+            { site: '0', available: 4 },
+            { site: '1', available: -2 },
+            { site: '9', available: 99 },
           ],
         ],
         sites,
       ),
-    ).toEqual({ site: '1', available: 7, postalCode: '89115', location: 'Las Vegas, NV' });
+    ).toEqual({ sites: ['0', '1'], available: 12, postalCode: '89113', location: 'Las Vegas, NV' });
+    expect(pickShipFrom([[{ site: '3', available: 13 }]], sites)?.postalCode).toBe('43125');
   });
-  it('breaks ties toward the lower site and returns null with no stock', () => {
+  it('breaks ties toward the lowest site and returns null with no stock', () => {
     expect(
       pickShipFrom(
         [
           [
+            { site: '3', available: 4 },
             { site: '1', available: 4 },
-            { site: '0', available: 4 },
           ],
         ],
         sites,
-      )?.site,
-    ).toBe('0');
+      )?.postalCode,
+    ).toBe('89113');
     expect(pickShipFrom([[{ site: '0', available: 0 }]], sites)).toBeNull();
     expect(pickShipFrom([], sites)).toBeNull();
+  });
+  it('defaults to the three warehouse sites', () => {
+    expect(normalizeOnboardingSettings({}).shipFromSites).toEqual(sites);
+    expect(normalizeOnboardingSettings({ shipFromSites: {} }).shipFromSites).toEqual({});
+  });
+});
+
+describe('starting quantity from the inventory database', () => {
+  const quantities = new Map([['00063-CASE-10', 7]]);
+  it('uses free stock instead of Available Inventory', () => {
+    const { draft, problems } = mapSingle(crayons, { settings, quantities });
+    expect(draft.quantity).toBe(7);
+    expect(problems.filter((p) => p.field === 'quantity')).toEqual([]);
+  });
+  it('blocks a product that is missing or has no free stock', () => {
+    const missing = mapSingle(crayons, { settings, quantities: new Map() });
+    expect(missing.problems).toContainEqual(
+      expect.objectContaining({
+        field: 'quantity',
+        severity: 'error',
+        message: expect.stringContaining('Not in the inventory database'),
+      }),
+    );
+    const none = mapSingle(crayons, { settings, quantities: new Map([['00063-CASE-10', 0]]) });
+    expect(none.problems).toContainEqual(
+      expect.objectContaining({ message: 'No free stock in the inventory database' }),
+    );
+  });
+  it('sets each variation from its own free stock', () => {
+    const a = { ...crayons, 'Part Number': 'A', Color: 'Red' };
+    const b = { ...crayons, 'Part Number': 'B', Color: 'Blue' };
+    const { draft, problems } = mapVariation([a, b], {
+      settings,
+      quantities: new Map([
+        ['A', 3],
+        ['B', 0],
+      ]),
+    });
+    expect(draft.variations!.items.map((i) => i.quantity)).toEqual([3, 0]);
+    expect(problems.filter((p) => p.field === 'quantity')).toEqual([]);
+    const gone = mapVariation([a, b], { settings, quantities: new Map([['A', 3]]) });
+    expect(gone.problems).toContainEqual(
+      expect.objectContaining({ message: 'Not in the inventory database (current_inventory): B' }),
+    );
   });
 });

@@ -233,11 +233,12 @@ export default async function OnboardingSettingsPage({
               />
               <p className="mt-1 text-xs text-gray-500">
                 One per line: inventory site number (0 for quantitysite0) = ZIP code, city, state.
-                Each listing ships from the site with the most available stock (quantity minus
-                allocated); the ZIP code above is used when no site has stock.{' '}
+                Each listing ships from the warehouse with the most available stock (quantity minus
+                allocated); sites with the same ZIP code count as one warehouse. The ZIP code above
+                is used when no site has stock.{' '}
                 {inventoryReady
-                  ? 'The inventory database is set up.'
-                  : 'The inventory database is not set up yet (MANGO_DB_HOST in .env), so the ZIP code above is always used.'}
+                  ? 'The inventory database is set up, so starting quantities are its free stock.'
+                  : 'The inventory database is not set up yet (MANGO_DB_HOST in .env): the ZIP code above and Salsify Available Inventory are used.'}
               </p>
             </div>
           </CardContent>

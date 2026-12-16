@@ -38,6 +38,11 @@ export interface MapContext {
   familyName?: string | null;
   /** Where the listing ships from, when warehouse inventory picked a site (else Settings). */
   shipFrom?: { postalCode: string; location: string } | null;
+  /**
+   * Free stock by Part Number (upper-cased) from the inventory database, for the starting
+   * quantity. Null or absent: Salsify's Available Inventory is used.
+   */
+  quantities?: Map<string, number> | null;
   /** Live eBay listings of Salsify products, by Salsify ID, for "Related Items". */
   related?: Map<string, { title: string; url: string }>;
 }
@@ -244,11 +249,26 @@ function priceFor(raw: Raw, label: string, problems: Problem[]): number {
   return Math.round(price * 100) / 100;
 }
 
-/** Starting quantity from Available Inventory. Written at creation only. */
+/** Starting quantity from Salsify's Available Inventory. Written at creation only. */
 export function quantityFor(raw: Raw): number {
   const q = Math.floor(Number(text(raw, F.availableInventory)));
   return Number.isFinite(q) && q > 0 ? q : 0;
 }
+
+/**
+ * Starting quantity: free stock from the inventory database when it is set up, else Salsify's
+ * Available Inventory. `missing` means the product is not in the inventory database.
+ */
+export function stockFor(raw: Raw, ctx: MapContext): { quantity: number; missing: boolean } {
+  if (!ctx.quantities) return { quantity: quantityFor(raw), missing: false };
+  const key = text(raw, F.partNumber)?.toUpperCase();
+  const q = key ? ctx.quantities.get(key) : undefined;
+  return { quantity: q ?? 0, missing: q === undefined };
+}
+
+const NOT_IN_INVENTORY = 'Not in the inventory database (current_inventory)';
+const noStock = (ctx: MapContext) =>
+  ctx.quantities ? 'No free stock in the inventory database' : 'Available Inventory is 0';
 
 function baseSpecifics(raw: Raw, settings: OnboardingSettings): Record<string, string[]> {
   const out: Record<string, string[]> = {};
@@ -479,9 +499,10 @@ export function mapSingle(
       message: `Using the first ${EBAY_LIMITS.pictures} of ${pictureUrls.length} pictures`,
       severity: 'warning',
     });
-  const quantity = quantityFor(raw);
-  if (quantity === 0)
-    problems.push({ field: 'quantity', message: 'Available Inventory is 0', severity: 'error' });
+  const { quantity, missing } = stockFor(raw, ctx);
+  if (missing) problems.push({ field: 'quantity', message: NOT_IN_INVENTORY, severity: 'error' });
+  else if (quantity === 0)
+    problems.push({ field: 'quantity', message: noStock(ctx), severity: 'error' });
   const draft: ListingDraft = {
     sku: text(raw, F.partNumber),
     title,
@@ -617,16 +638,25 @@ export function mapVariation(
     return {
       sku,
       price: priceFor(r, `${sku}: `, problems),
-      quantity: quantityFor(r),
+      quantity: stockFor(r, ctx).quantity,
       specifics: Object.fromEntries(axes.map((a) => [a, own[a]?.trim() || text(r, a) || ''])),
       upc: text(r, F.upc),
     };
   });
   for (const p of problems) if (p.field === 'price') p.field = 'variations.price';
-  if (items.every((i) => i.quantity === 0))
+  const notInInventory = raws
+    .filter((r) => stockFor(r, ctx).missing)
+    .map((r) => text(r, F.partNumber) ?? '?');
+  if (notInInventory.length)
     problems.push({
       field: 'quantity',
-      message: 'Available Inventory is 0 for every product',
+      message: `${NOT_IN_INVENTORY}: ${notInInventory.join(', ')}`,
+      severity: 'error',
+    });
+  else if (items.every((i) => i.quantity === 0))
+    problems.push({
+      field: 'quantity',
+      message: `${noStock(ctx)} for every product`,
       severity: 'error',
     });
 

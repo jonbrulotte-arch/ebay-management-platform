@@ -162,38 +162,48 @@ export async function relatedListings(
   return out;
 }
 
-/** Where a listing ships from: the configured site with the most stock, or null for Settings. */
-async function shipFromFor(
+/**
+ * Stock from the inventory database: each product's free stock (the starting quantity) and the
+ * warehouse to ship from. Without an inventory database, quantities is null and the listing uses
+ * Salsify's Available Inventory and the Settings location.
+ */
+async function inventoryFor(
   deps: OnboardingDeps,
   settings: OnboardingSettings,
   partNumbers: string[],
-): Promise<{ choice: ShipFromChoice | null; problem: Problem | null }> {
-  const sites = Object.keys(settings.shipFromSites);
-  if (!deps.inventory || !sites.length || !partNumbers.length)
-    return { choice: null, problem: null };
+): Promise<{
+  shipFrom: ShipFromChoice | null;
+  quantities: Map<string, number> | null;
+  problem: Problem | null;
+}> {
+  if (!deps.inventory || !partNumbers.length)
+    return { shipFrom: null, quantities: null, problem: null };
   try {
-    const stock = await deps.inventory.stockBySite(partNumbers, sites);
-    const choice = pickShipFrom(
-      partNumbers.map((p) => stock.get(p.trim().toUpperCase()) ?? []),
+    const stock = await deps.inventory.stock(partNumbers, Object.keys(settings.shipFromSites));
+    const shipFrom = pickShipFrom(
+      partNumbers.map((p) => stock.get(p.trim().toUpperCase())?.sites ?? []),
       settings.shipFromSites,
     );
     return {
-      choice,
-      problem: choice
-        ? null
-        : {
-            field: 'location',
-            message: 'No warehouse site has stock; using the item location in Settings',
-            severity: 'warning',
-          },
+      shipFrom,
+      quantities: new Map([...stock].map(([k, v]) => [k, v.free])),
+      problem:
+        shipFrom || !Object.keys(settings.shipFromSites).length
+          ? null
+          : {
+              field: 'location',
+              message: 'No warehouse site has stock; using the item location in Settings',
+              severity: 'warning',
+            },
     };
   } catch (e) {
     return {
-      choice: null,
+      shipFrom: null,
+      quantities: null,
       problem: {
-        field: 'location',
-        message: `Could not read warehouse inventory (${e instanceof Error ? e.message : String(e)}); using the item location in Settings`,
-        severity: 'warning',
+        field: 'quantity',
+        message: `Could not read the inventory database (${e instanceof Error ? e.message : String(e)}); checked again on the next run`,
+        severity: 'error',
       },
     };
   }
@@ -463,7 +473,7 @@ export async function mapListing(
   const firstParent = m.find((x) => x.parentId)?.parentId;
   const parent = firstParent ? raws.get(firstParent) : undefined;
   const familyName = parent ? text(parent, F.itemName) : null;
-  const shipFrom = await shipFromFor(
+  const inventory = await inventoryFor(
     deps,
     s,
     m.map((x) => x.partNumber).filter((p): p is string => !!p),
@@ -472,7 +482,12 @@ export async function mapListing(
     db,
     merged.flatMap((r) => list(r, OF.relatedItems)),
   );
-  const ctx = { settings: s, shipFrom: shipFrom.choice, related };
+  const ctx = {
+    settings: s,
+    shipFrom: inventory.shipFrom,
+    quantities: inventory.quantities,
+    related,
+  };
   const run = (aspects: CategoryAspect[] | null) =>
     row.kind === 'variation'
       ? mapVariation(merged, { ...ctx, aspects, familyName }, overrides)
@@ -487,7 +502,7 @@ export async function mapListing(
     if (a.aspects) mapped = run(a.aspects);
   }
   if (extra) mapped.problems.push(extra);
-  if (shipFrom.problem) mapped.problems.push(shipFrom.problem);
+  if (inventory.problem) mapped.problems.push(inventory.problem);
   if (mapped.draft.categoryId && (await invalidCategories(db, [mapped.draft.categoryId])).length)
     mapped.problems.push({
       field: 'categoryId',

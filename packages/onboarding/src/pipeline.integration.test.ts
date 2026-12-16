@@ -370,18 +370,23 @@ describe.skipIf(!base)('onboarding description and ship-from (integration)', () 
     ]);
 
     const asked: string[][] = [];
-    let stock: Record<string, number> = { '0': 2, '1': 9 };
+    let siteStock: Record<string, number> = { '0': 2, '1': 9 };
+    let free: number | null = 6;
     let broken = false;
     const deps: OnboardingDeps = {
       ...f.deps(db),
       inventory: {
-        async stockBySite(products, sites) {
+        async stock(products, sites) {
           if (broken) throw new Error('connect ETIMEDOUT');
           asked.push(sites);
+          if (free === null) return new Map();
           return new Map(
             products.map((p) => [
               p.toUpperCase(),
-              Object.entries(stock).map(([site, available]) => ({ site, available })),
+              {
+                free: free!,
+                sites: Object.entries(siteStock).map(([site, available]) => ({ site, available })),
+              },
             ]),
           );
         },
@@ -390,26 +395,41 @@ describe.skipIf(!base)('onboarding description and ship-from (integration)', () 
     f.put(ready('shelf', { 'Related Items': ['RACK', 'ENDED', 'NOPE'] }));
     await pickupFromList(deps);
     await mapAll(deps);
-    const [l] = await db.select().from(onboardingListing);
-    const draft = l!.draft as ListingDraft;
+    const latest = async () => (await db.select().from(onboardingListing))[0]!;
+    let l = await latest();
+    let draft = l.draft as ListingDraft;
     expect(asked[0]).toEqual(['0', '1']);
     expect(draft.location).toMatchObject({ postalCode: '89115', location: 'Las Vegas, NV' });
+    expect(draft.quantity).toBe(6); // free stock, not Salsify's Available Inventory (5)
     expect(draft.descriptionHtml).toContain(
       '<u><ul><LI><a href="https://www.ebay.com/itm/111">Steel Rack</a></LI></ul></u>',
     );
-    expect(l!.state).toBe('ready');
+    expect(l.state).toBe('ready');
 
-    // No stock anywhere, or the database is down: the Settings location, with a warning.
-    stock = { '0': 0, '1': -1 };
+    // No stock at any listed site: the Settings location, with a warning.
+    siteStock = { '0': 0, '1': -1 };
     await mapAll(deps);
-    let [again] = await db.select().from(onboardingListing);
-    expect((again!.draft as ListingDraft).location?.postalCode).toBe('53186');
-    expect(JSON.stringify(again!.problems)).toContain('No warehouse site has stock');
+    l = await latest();
+    expect((l.draft as ListingDraft).location?.postalCode).toBe('53186');
+    expect(JSON.stringify(l.problems)).toContain('No warehouse site has stock');
+    expect(l.state).toBe('ready');
+
+    // Not in the inventory database, or the database is down: the listing waits.
+    free = null;
+    await mapAll(deps);
+    l = await latest();
+    expect(JSON.stringify(l.problems)).toContain('Not in the inventory database');
+    expect(l.state).toBe('error');
+    free = 6;
     broken = true;
     await mapAll(deps);
-    [again] = await db.select().from(onboardingListing);
-    expect((again!.draft as ListingDraft).location?.postalCode).toBe('53186');
-    expect(JSON.stringify(again!.problems)).toContain('Could not read warehouse inventory');
-    expect(again!.state).toBe('ready');
+    l = await latest();
+    expect(JSON.stringify(l.problems)).toContain('Could not read the inventory database');
+    expect(l.state).toBe('error');
+    broken = false;
+    await mapAll(deps);
+    draft = (await latest()).draft as ListingDraft;
+    expect((await latest()).state).toBe('ready');
+    expect(draft.quantity).toBe(6);
   });
 });

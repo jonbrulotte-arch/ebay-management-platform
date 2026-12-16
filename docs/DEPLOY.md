@@ -439,7 +439,8 @@ Products on the Salsify onboarding smart list (`SALSIFY_ONBOARDING_LIST_ID`) app
    on the listing page. **Split into separate listings** undoes it.
 3. A listing is **Ready** when it passes every check:
    - **Price:** `eBay Price` with `eBay: Price Ready` = Yes.
-   - **Stock:** `Available Inventory` above 0.
+   - **Stock:** free stock above 0 in the inventory database (or `Available Inventory` in
+     Salsify when no inventory database is set up).
    - **Basics:** pictures, category, policies.
    - **Item specifics:** all that eBay requires for the category.
    - **Not already live:** the SKU is not on eBay yet.
@@ -457,8 +458,11 @@ Products on the Salsify onboarding smart list (`SALSIFY_ONBOARDING_LIST_ID`) app
 
    A failed write-back is retried every 15 minutes.
 
-5. **Quantity** comes from `Available Inventory` and is sent only when the listing is created. The
-   platform never changes quantity afterwards; the inventory feed owns it.
+5. **Quantity** is the product's free stock in the inventory database: `quantity_on_hand` minus
+   `allocated_quantity` in `current_inventory`. Without `MANGO_DB_HOST` it is Salsify's
+   `Available Inventory`. A product missing from `current_inventory`, or a database that can't be
+   read, keeps the listing in Needs attention until the next check. The quantity is sent only when
+   the listing is created; the platform never changes it afterwards, as the inventory feed owns it.
 6. **Auto-publish** (Onboarding → Settings) publishes Ready listings without a click, up to the set
    number per run. Listings put **On hold** are never auto-published.
 
@@ -481,13 +485,13 @@ listing sync. The Salsify formula used `lookup_database.xlsx` for this. A listin
 preview of its description. **Reset to the store template** in Settings restores the template if
 an edit goes wrong.
 
-**Ship-from warehouse.** Listings ship from the warehouse with the most available stock: the
-site's quantity minus its allocated quantity in `current_inventory`, read from the inventory
-database (`MANGO_DB_*` in `.env`, `docs/SETUP.md` §2). For a variation listing, the stock of its
-products is added up. List the sites in Onboarding → Settings, one per line as
-`site number = ZIP, City, ST`, for example `0 = 53186, Waukesha, WI` for `quantitysite0`. The
-item location ZIP in Settings is used when no listed site has stock, or the database can't be
-reached; the listing then shows a warning. Each listing page shows where it ships from.
+**Ship-from warehouse.** Listings ship from the warehouse with the most available stock: each
+site's quantity minus its allocated quantity in `current_inventory` (`MANGO_DB_*` in `.env`,
+`docs/SETUP.md` §2). Sites with the same ZIP code count as one warehouse, and for a variation
+listing the stock of its products is added up. The sites are in Onboarding → Settings, one per
+line as `site number = ZIP, City, ST`, and start as `0` and `1` = 89113 Las Vegas, NV and `3` =
+43125 Groveport, OH. The item location ZIP in Settings is used when no listed site has stock;
+the listing then shows a warning. Each listing page shows where it ships from.
 
 ### Backups and restore
 

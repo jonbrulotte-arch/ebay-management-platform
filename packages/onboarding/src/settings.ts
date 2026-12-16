@@ -74,7 +74,11 @@ export const DEFAULT_ONBOARDING_SETTINGS: OnboardingSettings = {
   categoryByJspCategory: {},
   brandNames: { STEELMAN: 'Steelman', '212 PERFORMANCE': '212 Performance' },
   brandLogos: DEFAULT_BRAND_LOGOS,
-  shipFromSites: {},
+  shipFromSites: {
+    '0': { postalCode: '89113', location: 'Las Vegas, NV' },
+    '1': { postalCode: '89113', location: 'Las Vegas, NV' },
+    '3': { postalCode: '43125', location: 'Groveport, OH' },
+  },
   descriptionTemplate: DEFAULT_DESCRIPTION_TEMPLATE,
 };
 
@@ -124,7 +128,8 @@ export function normalizeOnboardingSettings(raw: unknown): OnboardingSettings {
     categoryByJspCategory: strMap(r.categoryByJspCategory),
     brandNames: r.brandNames === undefined ? { ...d.brandNames } : strMap(r.brandNames),
     brandLogos: r.brandLogos === undefined ? { ...d.brandLogos } : strMap(r.brandLogos),
-    shipFromSites: sites(r.shipFromSites),
+    shipFromSites:
+      r.shipFromSites === undefined ? structuredClone(d.shipFromSites) : sites(r.shipFromSites),
     // The placeholder shipped before the store's own template existed counts as unset.
     descriptionTemplate:
       typeof r.descriptionTemplate === 'string' &&

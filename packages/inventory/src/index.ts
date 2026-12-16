@@ -1,4 +1,4 @@
-import type { InventoryReader, SiteStock } from '@emp/onboarding';
+import type { InventoryReader, ProductStock } from '@emp/onboarding';
 
 /** The warehouse inventory database (MySQL `current_inventory`), read-only. */
 
@@ -47,31 +47,33 @@ export function mysqlInventory(config: InventoryDbConfig): InventoryReader & {
         }) as unknown as Pool,
     ));
   return {
-    async stockBySite(productNumbers, sites) {
-      const out = new Map<string, SiteStock[]>();
+    async stock(productNumbers, sites) {
+      const out = new Map<string, ProductStock>();
       const ids = [...new Set(productNumbers.map((p) => p.trim()).filter(Boolean))];
+      if (!ids.length) return out;
       const cols = sites.filter((s) => /^\d{1,2}$/.test(s));
-      if (!ids.length || !cols.length) return out;
-      const select = cols.map((s) => `quantitysite${s}, allocatedsite${s}`).join(', ');
+      const select = [
+        'product_number',
+        'quantity_on_hand',
+        'allocated_quantity',
+        ...cols.flatMap((s) => [`quantitysite${s}`, `allocatedsite${s}`]),
+      ].join(', ');
       const [rows] = await (
         await getPool()
-      ).query(
-        `SELECT product_number, ${select} FROM current_inventory WHERE product_number IN (?)`,
-        [ids],
-      );
+      ).query(`SELECT ${select} FROM current_inventory WHERE product_number IN (?)`, [ids]);
+      const num = (v: unknown) => Number(v) || 0;
       for (const r of rows as Record<string, unknown>[]) {
         const key = String(r.product_number ?? '')
           .trim()
           .toUpperCase();
         if (!key) continue;
-        out.set(
-          key,
-          cols.map((site) => ({
+        out.set(key, {
+          free: Math.max(0, Math.floor(num(r.quantity_on_hand) - num(r.allocated_quantity))),
+          sites: cols.map((site) => ({
             site,
-            available:
-              (Number(r[`quantitysite${site}`]) || 0) - (Number(r[`allocatedsite${site}`]) || 0),
+            available: num(r[`quantitysite${site}`]) - num(r[`allocatedsite${site}`]),
           })),
-        );
+        });
       }
       return out;
     },
