@@ -49,7 +49,8 @@ export function mysqlInventory(config: InventoryDbConfig): InventoryReader & {
   return {
     async stock(productNumbers, sites) {
       const out = new Map<string, ProductStock>();
-      const ids = [...new Set(productNumbers.map((p) => p.trim()).filter(Boolean))];
+      // product_number is case-sensitive (utf8mb3_bin); Salsify and Mango may differ in case.
+      const ids = [...new Set(productNumbers.map((p) => p.trim().toUpperCase()).filter(Boolean))];
       if (!ids.length) return out;
       const cols = sites.filter((s) => /^\d{1,2}$/.test(s));
       const select = [
@@ -60,7 +61,9 @@ export function mysqlInventory(config: InventoryDbConfig): InventoryReader & {
       ].join(', ');
       const [rows] = await (
         await getPool()
-      ).query(`SELECT ${select} FROM current_inventory WHERE product_number IN (?)`, [ids]);
+      ).query(`SELECT ${select} FROM current_inventory WHERE UPPER(TRIM(product_number)) IN (?)`, [
+        ids,
+      ]);
       const num = (v: unknown) => Number(v) || 0;
       for (const r of rows as Record<string, unknown>[]) {
         const key = String(r.product_number ?? '')
