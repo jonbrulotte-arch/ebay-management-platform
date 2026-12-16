@@ -2,7 +2,14 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import type { BusinessPolicy, PolicyKind } from '@emp/ebay';
-import { getOnboardingSettings, onboardingVocabulary } from '@emp/onboarding';
+import {
+  categoriesUsedByJspCategory,
+  categoryDetails,
+  categoryTreeInfo,
+  getOnboardingSettings,
+  onboardingVocabulary,
+} from '@emp/onboarding';
+import { CategoryPicker } from '@/components/category-picker';
 import { Alert, Label, SubmitButton } from '@/components/form';
 import { Page } from '@/components/page';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -17,7 +24,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { requireUser } from '@/lib/auth';
 import { db, policiesClient } from '@/lib/server';
-import { saveSettings } from './actions';
+import { refreshCategories, saveSettings } from './actions';
 import { formatPairs, NONE } from './parse';
 
 export const metadata: Metadata = { title: 'Onboarding settings' };
@@ -99,9 +106,37 @@ export default async function OnboardingSettingsPage({
     ]),
   ];
   const shipCount = new Map(vocab.shipMethods.map((m) => [m.value, m.count]));
-  const unmapped = vocab.jspCategoriesWithoutEbayCategory.filter(
-    (c) => !settings.categoryByJspCategory[c.value],
+  const [tree, used] = await Promise.all([
+    categoryTreeInfo(db()),
+    categoriesUsedByJspCategory(db()),
+  ]);
+  const needed = new Map(vocab.jspCategoriesWithoutEbayCategory.map((c) => [c.value, c]));
+  // JSP Categories that products need and nobody has mapped (most products first), then mapped ones.
+  const paths = [
+    ...vocab.jspCategoriesWithoutEbayCategory
+      .filter((c) => !settings.categoryByJspCategory[c.value])
+      .map((c) => c.value),
+    ...Object.keys(settings.categoryByJspCategory).sort(),
+  ];
+  const usedBy = (path: string) => (used.get(path) ?? []).slice(0, 3);
+  const names = await categoryDetails(
+    db(),
+    paths.flatMap((p) => [
+      settings.categoryByJspCategory[p] ?? '',
+      ...usedBy(p).map((u) => u.categoryId),
+    ]),
   );
+  const rows = paths.map((path) => ({
+    path,
+    count: needed.get(path)?.count ?? 0,
+    current: settings.categoryByJspCategory[path] ?? '',
+    suggestFor: needed.get(path)?.sampleName ?? path.split('|').at(-1)!,
+    hints: usedBy(path).map((u) => ({
+      categoryId: u.categoryId,
+      path: names.get(u.categoryId)?.path ?? `Category ${u.categoryId}`,
+      note: `${u.listings} live listing${u.listings > 1 ? 's' : ''}`,
+    })),
+  }));
 
   return (
     <Page
@@ -122,6 +157,20 @@ export default async function OnboardingSettingsPage({
           reconnect eBay on the dashboard.
         </Alert>
       ) : null}
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-6">
+          <p className="text-sm text-gray-700">
+            {tree.count
+              ? `eBay category list: ${tree.count.toLocaleString('en-US')} categories, updated ${tree.updatedAt?.toLocaleDateString('en-US', { timeZone: 'America/New_York' })}. Refreshed every Sunday.`
+              : 'The eBay category list has not been loaded yet. Load it to search categories by name.'}
+          </p>
+          <form action={refreshCategories}>
+            <SubmitButton variant="outline" size="sm" pending="Loading from eBay…">
+              {tree.count ? 'Refresh eBay categories' : 'Load eBay categories'}
+            </SubmitButton>
+          </form>
+        </CardContent>
+      </Card>
       <form action={saveSettings} className="space-y-6">
         <Card>
           <CardHeader>
@@ -220,37 +269,52 @@ export default async function OnboardingSettingsPage({
             <CardTitle>eBay categories by JSP Category</CardTitle>
             <CardDescription>
               Used when a product has no eBay Category Number in Salsify. The most specific match
-              wins, so &quot;Automotive Tools|Tire Shop&quot; also covers its subcategories.
+              wins, so &quot;Automotive Tools|Tire Shop&quot; also covers its subcategories. Blue
+              suggestions are the categories your live eBay listings in that JSP Category already
+              use.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
-            {unmapped.length ? (
-              <>
-                <p className="text-sm text-gray-700">Products on the list need these:</p>
-                {unmapped.map((c) => (
-                  <div key={c.value} className="flex items-center gap-3">
-                    <Input
-                      name={`cat:${c.value}`}
-                      inputMode="numeric"
-                      placeholder="Category"
-                      className="w-32"
+          <CardContent>
+            {rows.length ? (
+              <div className="divide-y divide-gray-100">
+                {rows.map((r) => (
+                  <div
+                    key={r.path}
+                    className="grid gap-2 py-3 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-6"
+                  >
+                    <div className="text-sm">
+                      <div className="font-medium text-gray-900">{r.path}</div>
+                      <div className="text-xs text-gray-500">
+                        {r.count
+                          ? `${r.count} product${r.count > 1 ? 's' : ''} on the list need this`
+                          : 'Mapped'}
+                      </div>
+                    </div>
+                    <CategoryPicker
+                      name={`cat:${r.path}`}
+                      defaultValue={r.current}
+                      defaultPath={r.current ? names.get(r.current)?.path : undefined}
+                      hints={r.hints}
+                      suggestFor={r.suggestFor}
                     />
-                    <span className="text-sm text-gray-700">
-                      {c.value} <span className="text-gray-400">({c.count})</span>
-                    </span>
                   </div>
                 ))}
-              </>
-            ) : null}
-            <div>
-              <Label htmlFor="moreCategories">Mapped categories</Label>
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500">
+                No products on the list need a JSP Category mapping yet.
+              </p>
+            )}
+            <div className="mt-4 border-t border-gray-200 pt-4">
+              <Label htmlFor="moreCategories" optional>
+                Add other JSP Categories
+              </Label>
               <Textarea
                 id="moreCategories"
                 name="moreCategories"
-                rows={6}
+                rows={3}
                 className="font-mono text-xs"
                 placeholder="Automotive Tools|Tire Shop = 179466"
-                defaultValue={formatPairs(settings.categoryByJspCategory)}
               />
               <p className="mt-1 text-xs text-gray-500">
                 One per line: JSP Category = eBay category number.

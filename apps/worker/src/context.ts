@@ -27,6 +27,7 @@ export interface Context {
   mailer: () => GraphMailer;
   backupConfig: () => BackupConfig;
   onboardingDeps: () => OnboardingDeps;
+  taxonomy: () => TaxonomyClient;
 }
 
 /** Wire up clients lazily, so Salsify-only commands work before eBay is configured and vice versa. */
@@ -69,6 +70,8 @@ export function createContext(env: Env = loadEnv()): Context {
         clientSecret: requireEnv(env, 'MS_GRAPH_CLIENT_SECRET'),
         sender: requireEnv(env, 'MAIL_FROM'),
       }),
+    taxonomy: () =>
+      new TaxonomyClient(new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken })),
     onboardingDeps: () => {
       const rest = new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken });
       const salsify = new SalsifyClient({

@@ -36,6 +36,13 @@
       "when": 1797381391125,
       "tag": "0004_onboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797383554521,
+      "tag": "0005_ebay_categories",
+      "breakpoints": true
     }
   ]
 }

@@ -131,3 +131,8 @@ export function onboardingDeps(): OnboardingDeps {
 export function policiesClient() {
   return new PoliciesClient(userRest());
 }
+
+/** eBay Taxonomy API (category tree and suggestions) with the seller's token. */
+export function taxonomyClient() {
+  return new TaxonomyClient(userRest());
+}

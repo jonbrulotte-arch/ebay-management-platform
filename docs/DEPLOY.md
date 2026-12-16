@@ -423,6 +423,15 @@ Products on the Salsify onboarding smart list (`SALSIFY_ONBOARDING_LIST_ID`) app
    default), and an eBay category for each JSP Category that products need. Only about 3% of list
    products have an `eBay Category Number` in Salsify, so the JSP Category map does most of the
    work. Business policies are read from eBay. If that fails, reconnect eBay.
+
+   **Choosing eBay categories.** The platform keeps a copy of eBay's US category list. The worker
+   loads it the first time it starts and refreshes it every Sunday, and **Refresh eBay categories**
+   on the settings page does it at once. Each JSP Category has a search box: type words such as
+   `tire repair` or a category number. Only leaf categories, those with no subcategories, can be
+   chosen, because eBay lists items only in a leaf. Blue suggestions are the categories that your
+   live listings in that JSP Category already use. **eBay suggestions** asks eBay for categories
+   that match a product name. The same picker is on each listing page for a one-off override.
+
 2. **Each product gets its own listing by default.** To sell several products as one listing with
    variations, use **Group into one listing** for a Salsify family, or tick listings and use
    **Group ticked listings**. Ticked products can come from different Salsify parents. Variation

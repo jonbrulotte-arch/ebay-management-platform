@@ -18,6 +18,7 @@ import {
   type PublishResult,
 } from '@emp/ebay';
 import { F, type RawProduct } from '@emp/salsify';
+import { invalidCategories } from './categories';
 import { OF } from './fields';
 import {
   hasErrors,
@@ -410,6 +411,12 @@ export async function mapListing(
     if (a.aspects) mapped = run(a.aspects);
   }
   if (extra) mapped.problems.push(extra);
+  if (mapped.draft.categoryId && (await invalidCategories(db, [mapped.draft.categoryId])).length)
+    mapped.problems.push({
+      field: 'categoryId',
+      message: `${mapped.draft.categoryId} is not an eBay category that can hold listings (it may have subcategories)`,
+      severity: 'error',
+    });
   if (merged.length < m.length)
     mapped.problems.push({
       field: 'salsify',

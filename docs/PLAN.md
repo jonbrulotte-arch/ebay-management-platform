@@ -76,7 +76,7 @@ Most common leaves were Oil Filter Wrenches, Reciprocating Saw Accessories, Tire
 **Data-quality flags to resolve:**
 
 - Salsify shows **3,833** products with `eBay Status = Active`, but eBay has about **2,301** active listings. `eBay Status` is stale for roughly 1,500 products, and some marked Active are `Discontinued`. A one-time **reconciliation** (Phase 0) fixes this and becomes a recurring check.
-- About 35% of sampled active products have no `eBay Category Number`. For new products we'll need a `JSP Category` → eBay category mapping table as a fallback.
+- About 35% of sampled active products have no `eBay Category Number`. For new products we'll need a `JSP Category` → eBay category mapping table as a fallback. (Built: the eBay category tree is imported via the Taxonomy API, refreshed weekly, and the mapping is chosen with a search picker that suggests the categories live listings already use.)
 - **Onboarding smart list** `s-15b8c080-3591-4f8e-9102-476f7d5bd73d`: the product filter API rejected a direct list filter. We'll resolve its members through the Salsify Lists API, or by replicating its criteria as a filter, in Phase 0.
 
 ---

@@ -80,6 +80,9 @@ describe.skipIf(!url)('worker jobs (integration)', () => {
     onboardingDeps: () => {
       throw new Error('Onboarding is tested in packages/onboarding');
     },
+    taxonomy: () => {
+      throw new Error('Categories are tested in packages/onboarding');
+    },
     salsify: () =>
       new SalsifyClient({
         orgId: 'o',

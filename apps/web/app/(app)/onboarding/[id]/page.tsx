@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { loadEnv } from '@emp/config';
-import { boardListing, EDITABLE_STATES } from '@emp/onboarding';
+import { boardListing, categoryDetails, EDITABLE_STATES } from '@emp/onboarding';
+import { CategoryPicker } from '@/components/category-picker';
 import { Alert, Label, SubmitButton } from '@/components/form';
 import { Page, Table, Td, Th, Tr } from '@/components/page';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -46,6 +47,10 @@ export default async function ListingPage({
   const l = Number.isInteger(Number(id)) ? await boardListing(db(), Number(id)) : null;
   if (!l) notFound();
 
+  const categoryNames = await categoryDetails(db(), [
+    l.draft?.categoryId ?? '',
+    l.overrides.categoryId ?? '',
+  ]);
   const editable = EDITABLE_STATES.includes(l.state);
   const canPublish = can(user, 'listings.publish');
   const canWriteBack = can(user, 'salsify.writeback');
@@ -224,6 +229,11 @@ export default async function ListingPage({
               </Fact>
               <Fact label="eBay category">
                 {d.categoryId || '—'}
+                {categoryNames.get(d.categoryId) ? (
+                  <span className="block text-xs text-gray-700">
+                    {categoryNames.get(d.categoryId)!.path}
+                  </span>
+                ) : null}
                 {l.categorySource ? (
                   <span className="block text-xs text-gray-500">
                     {CATEGORY_SOURCE[l.categorySource]}
@@ -335,14 +345,18 @@ export default async function ListingPage({
               </div>
               <div>
                 <Label htmlFor="categoryId" optional>
-                  eBay category number
+                  eBay category
                 </Label>
-                <Input
+                <CategoryPicker
                   id="categoryId"
                   name="categoryId"
-                  inputMode="numeric"
-                  className="w-48"
                   defaultValue={l.overrides.categoryId ?? ''}
+                  defaultPath={
+                    l.overrides.categoryId
+                      ? categoryNames.get(l.overrides.categoryId)?.path
+                      : undefined
+                  }
+                  suggestFor={d?.title || l.title}
                 />
               </div>
               <div>

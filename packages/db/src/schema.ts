@@ -316,3 +316,19 @@ export const ebayCategoryAspects = pgTable('ebay_category_aspects', {
   aspects: jsonb('aspects').notNull(),
   fetchedAt: ts('fetched_at').notNull().defaultNow(),
 });
+
+/** eBay's US category tree (Taxonomy API), refreshed weekly, for picking categories by name. */
+export const ebayCategory = pgTable(
+  'ebay_category',
+  {
+    categoryId: text('category_id').primaryKey(),
+    name: text('name').notNull(),
+    path: text('path').notNull(),
+    parentId: text('parent_id'),
+    leaf: boolean('leaf').notNull(),
+    level: integer('level').notNull(),
+    treeVersion: text('tree_version').notNull(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [index('ebay_category_leaf_idx').on(t.leaf)],
+);

@@ -7,6 +7,7 @@ import { onboardingListing, onboardingProduct } from '@emp/db';
 import {
   EDITABLE_STATES,
   groupProducts,
+  invalidCategories,
   mapAll,
   mapListing,
   pickupFromList,
@@ -138,6 +139,8 @@ export async function saveOverrides(form: FormData) {
     const categoryId = String(form.get('categoryId') ?? '').trim();
     if (categoryId && !/^\d+$/.test(categoryId))
       throw new Error('The eBay category is a number, e.g. 179466.');
+    if (categoryId && (await invalidCategories(db(), [categoryId])).length)
+      throw new Error(`${categoryId} is not an eBay category that can hold listings.`);
     const overrides: ListingOverrides = {};
     const title = String(form.get('title') ?? '').trim();
     if (title) overrides.title = title;

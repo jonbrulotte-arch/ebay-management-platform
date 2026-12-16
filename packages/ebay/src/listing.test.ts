@@ -185,3 +185,62 @@ describe('REST parsers', () => {
     ).toEqual([{ kind: 'fulfillment', id: '99', name: 'USPS First Class', description: null }]);
   });
 });
+
+describe('category tree', () => {
+  it('flattens the tree with paths, parents and leaves', async () => {
+    const { flattenCategoryTree, parseSuggestions } = await import('./taxonomy');
+    const cats = flattenCategoryTree({
+      category: { categoryId: '0', categoryName: 'Root' },
+      childCategoryTreeNodes: [
+        {
+          category: { categoryId: '6000', categoryName: 'eBay Motors' },
+          categoryTreeNodeLevel: 1,
+          childCategoryTreeNodes: [
+            {
+              category: { categoryId: '179466', categoryName: 'Tire Repair Kits & Tools' },
+              categoryTreeNodeLevel: 2,
+              leafCategoryTreeNode: true,
+            },
+          ],
+        },
+      ],
+    });
+    expect(cats).toEqual([
+      {
+        categoryId: '6000',
+        name: 'eBay Motors',
+        path: 'eBay Motors',
+        parentId: null,
+        leaf: false,
+        level: 1,
+      },
+      {
+        categoryId: '179466',
+        name: 'Tire Repair Kits & Tools',
+        path: 'eBay Motors > Tire Repair Kits & Tools',
+        parentId: '6000',
+        leaf: true,
+        level: 2,
+      },
+    ]);
+    expect(
+      parseSuggestions({
+        categorySuggestions: [
+          {
+            category: { categoryId: '179466', categoryName: 'Tire Repair Kits & Tools' },
+            categoryTreeNodeAncestors: [
+              { categoryId: '34998', categoryName: 'Tools & Supplies', categoryTreeNodeLevel: 2 },
+              { categoryId: '6000', categoryName: 'eBay Motors', categoryTreeNodeLevel: 1 },
+            ],
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        categoryId: '179466',
+        name: 'Tire Repair Kits & Tools',
+        path: 'eBay Motors > Tools & Supplies > Tire Repair Kits & Tools',
+      },
+    ]);
+  });
+});

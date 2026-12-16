@@ -121,12 +121,17 @@ export async function onboardingVocabulary(db: Db) {
     .where(eq(onboardingProduct.onList, true));
   const shipMethods = new Map<string, number>();
   const jspCategories = new Map<string, number>();
+  const samples = new Map<string, string>();
   for (const { raw } of rows) {
     const r = raw as Raw;
     const m = shipMethodFor(r);
     if (m) shipMethods.set(m, (shipMethods.get(m) ?? 0) + 1);
     if (!list(r, F.ebayCategoryNumber).length)
-      for (const c of list(r, F.jspCategory)) jspCategories.set(c, (jspCategories.get(c) ?? 0) + 1);
+      for (const c of list(r, F.jspCategory)) {
+        jspCategories.set(c, (jspCategories.get(c) ?? 0) + 1);
+        const name = list(r, F.itemName)[0];
+        if (name && !samples.has(c)) samples.set(c, name);
+      }
   }
   const sorted = (m: Map<string, number>) =>
     [...m]
@@ -134,6 +139,9 @@ export async function onboardingVocabulary(db: Db) {
       .map(([value, count]) => ({ value, count }));
   return {
     shipMethods: sorted(shipMethods),
-    jspCategoriesWithoutEbayCategory: sorted(jspCategories),
+    jspCategoriesWithoutEbayCategory: sorted(jspCategories).map((c) => ({
+      ...c,
+      sampleName: samples.get(c.value) ?? null,
+    })),
   };
 }

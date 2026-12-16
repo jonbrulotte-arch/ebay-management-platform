@@ -7,6 +7,7 @@ import { syncEbayListings } from './jobs/syncEbayListings';
 import { pullDeletionNotices } from './jobs/pullDeletionNotices';
 import { runReconciliation } from './jobs/reconcile';
 import { nightlyBackupJob, verifyBackupJob } from './jobs/backup';
+import { loadEbayCategoriesIfMissing, refreshEbayCategoriesJob } from './jobs/ebayCategories';
 import { onboardingJob } from './jobs/onboarding';
 import { archivePayoutReportsJob } from './jobs/payoutArchive';
 import { sendPayoutReportJob } from './jobs/payoutReport';
@@ -25,6 +26,7 @@ export const JOBS = {
   payoutReport: { name: 'payout-report', cron: '0 9 * * 2' }, // Tuesdays 9:00
   payoutArchive: { name: 'payout-archive', cron: '20 8 * * *' }, // daily, payout log
   onboarding: { name: 'onboarding', cron: '*/15 * * * *' }, // Salsify list → eBay
+  ebayCategories: { name: 'ebay-categories', cron: '10 3 * * 0' }, // Sundays, eBay category tree
 } as const;
 
 const ctx = createContext();
@@ -45,6 +47,7 @@ const handlers: Record<string, () => Promise<unknown>> = {
   [JOBS.payoutReport.name]: () => sendPayoutReportJob(ctx),
   [JOBS.payoutArchive.name]: () => archivePayoutReportsJob(ctx),
   [JOBS.onboarding.name]: () => onboardingJob(ctx),
+  [JOBS.ebayCategories.name]: () => refreshEbayCategoriesJob(ctx),
 };
 
 for (const job of Object.values(JOBS)) {
@@ -61,6 +64,8 @@ for (const job of Object.values(JOBS)) {
     }
   });
 }
+
+void loadEbayCategoriesIfMissing(ctx);
 
 log('info', 'worker started', {
   jobs: Object.values(JOBS).map((j) => `${j.name} @ ${j.cron} ${TZ}`),
