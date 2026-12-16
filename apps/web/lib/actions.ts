@@ -5,7 +5,7 @@ import { ForbiddenError } from './auth';
 
 /** Redirect back to a page with a one-line result shown at the top. */
 export function back(path: string, kind: 'ok' | 'error', message: string): never {
-  redirect(`${path}?${kind}=${encodeURIComponent(message)}`);
+  redirect(`${path}${path.includes('?') ? '&' : '?'}${kind}=${encodeURIComponent(message)}`);
 }
 
 /** Next.js signals redirect()/notFound() by throwing; let those through. */

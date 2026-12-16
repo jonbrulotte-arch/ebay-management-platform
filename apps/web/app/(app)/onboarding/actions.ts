@@ -6,6 +6,7 @@ import { audit } from '@emp/auth';
 import { onboardingListing, onboardingProduct } from '@emp/db';
 import {
   EDITABLE_STATES,
+  editOverrides,
   getOnboardingSettings,
   groupProducts,
   invalidCategories,
@@ -25,7 +26,7 @@ import {
 import { back, errorMessage, isNextSignal } from '@/lib/actions';
 import { assertPermission } from '@/lib/auth';
 import { db, onboardingDeps } from '@/lib/server';
-import { parseAxisValues, parseSpecifics } from './parse';
+import { MAX_BULK_LISTINGS, parseAxisValues, parseBulkChanges, parseSpecifics } from './parse';
 
 const BOARD = '/onboarding';
 const listingPath = (id: number) => `${BOARD}/${id}`;
@@ -64,7 +65,21 @@ export async function groupSelected(form: FormData) {
   let id = 0;
   try {
     const user = await assertPermission('listings.publish');
-    const ids = form.getAll('product').map(String);
+    // Ticked listings (by ID); only single listings can be grouped.
+    const listingIds = form
+      .getAll('id')
+      .map(Number)
+      .filter((n) => Number.isInteger(n) && n > 0);
+    const rows = listingIds.length
+      ? await db()
+          .select({ id: onboardingProduct.salsifyId, kind: onboardingListing.kind })
+          .from(onboardingProduct)
+          .innerJoin(onboardingListing, eq(onboardingListing.id, onboardingProduct.listingId))
+          .where(inArray(onboardingListing.id, listingIds))
+      : [];
+    if (rows.some((r) => r.kind !== 'single'))
+      throw new Error('Untick listings that already have variations, then group again.');
+    const ids = rows.map((r) => r.id);
     id = await groupProducts(db(), ids);
     await mapListing(onboardingDeps(), id);
     await audit(db(), {
@@ -277,5 +292,57 @@ export async function retry(form: FormData) {
     await mapListing(onboardingDeps(), id);
     await audit(db(), { userId: user.id, action: 'onboarding.retry', target: `listing:${id}` });
     return 'Checked again. Publish when it is ready.';
+  });
+}
+
+/** The bulk editor's address for these listings. */
+function bulkPath(ids: number[]) {
+  const q = new URLSearchParams();
+  for (const id of ids) q.append('id', String(id));
+  return `${BOARD}/bulk?${q}`;
+}
+
+/** Save the bulk editor's changed cells, then check each changed listing again. */
+export async function saveBulk(form: FormData) {
+  const ids = form
+    .getAll('listing')
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0)
+    .slice(0, MAX_BULK_LISTINGS);
+  await run(bulkPath(ids), async () => {
+    const user = await assertPermission('listings.publish');
+    const changes = parseBulkChanges(String(form.get('changes') ?? ''));
+    if (!changes.size) return 'Nothing to save: no cells were changed.';
+    const cats = [...changes.values()].map((e) => e.categoryId).filter((c): c is string => !!c);
+    const bad = await invalidCategories(db(), cats);
+    if (bad.length)
+      throw new Error(
+        `Not eBay categories that can hold listings: ${bad.join(', ')}. Nothing was saved.`,
+      );
+
+    let ready = 0;
+    let withProblems = 0;
+    const failed: string[] = [];
+    for (const [id, edit] of changes) {
+      try {
+        const overrides = await editOverrides(db(), id, edit);
+        const mapped = await mapListing(onboardingDeps(), id);
+        await audit(db(), {
+          userId: user.id,
+          action: 'onboarding.bulk-edit',
+          target: `listing:${id}`,
+          details: { edit, overrides },
+        });
+        if (mapped?.problems.some((p) => p.severity === 'error')) withProblems++;
+        else ready++;
+      } catch (e) {
+        if (isNextSignal(e)) throw e;
+        failed.push(`listing ${id}: ${errorMessage(e)}`);
+      }
+    }
+    const saved = ready + withProblems;
+    const msg = `Saved ${saved} listing${saved === 1 ? '' : 's'}: ${ready} ready, ${withProblems} with problems left to fix.`;
+    if (failed.length) throw new Error(`${msg} Not saved: ${failed.join('; ')}`);
+    return msg;
   });
 }

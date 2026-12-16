@@ -121,7 +121,8 @@ async function storeRaw(db: Db, raws: RawProduct[], now: Date) {
 }
 
 /** Cached Salsify products by ID, with their ancestors, ready for withInheritance. */
-async function loadRaw(db: Db, ids: string[]): Promise<Map<string, Raw>> {
+/** Cached Salsify products by ID, with their parents (for inheritance). */
+export async function loadRaw(db: Db, ids: string[]): Promise<Map<string, Raw>> {
   const out = new Map<string, Raw>();
   let want = [...new Set(ids)];
   for (let depth = 0; want.length && depth < 6; depth++) {
@@ -755,6 +756,53 @@ export async function setOverrides(db: Db, id: number, overrides: ListingOverrid
     .update(onboardingListing)
     .set({ overrides, updatedAt: new Date() })
     .where(eq(onboardingListing.id, id));
+}
+
+/**
+ * A change from the bulk editor. A field left out is unchanged; an empty title, category or
+ * item specific removes that override, so the Salsify value (or category default) applies again.
+ */
+export interface OverrideEdit {
+  title?: string | null;
+  categoryId?: string | null;
+  itemSpecifics?: Record<string, string[] | null>;
+}
+
+/** Apply an edit on top of a listing's overrides, keeping the rest. Returns the new overrides. */
+export function applyOverrideEdit(current: ListingOverrides, edit: OverrideEdit): ListingOverrides {
+  const o: ListingOverrides = structuredClone(current);
+  for (const key of ['title', 'categoryId'] as const) {
+    if (!(key in edit)) continue;
+    const v = edit[key]?.trim();
+    if (v) o[key] = v;
+    else delete o[key];
+  }
+  if (edit.itemSpecifics) {
+    const specs = { ...(o.itemSpecifics ?? {}) };
+    for (const [name, values] of Object.entries(edit.itemSpecifics)) {
+      const clean = (values ?? []).map((v) => v.trim()).filter(Boolean);
+      if (clean.length) specs[name] = clean;
+      else delete specs[name];
+    }
+    if (Object.keys(specs).length) o.itemSpecifics = specs;
+    else delete o.itemSpecifics;
+  }
+  return o;
+}
+
+/** Merge a bulk-editor edit into a listing's overrides (the listing must still be editable). */
+export async function editOverrides(
+  db: Db,
+  id: number,
+  edit: OverrideEdit,
+): Promise<ListingOverrides> {
+  const row = await editableListing(db, id);
+  const overrides = applyOverrideEdit((row.overrides ?? {}) as ListingOverrides, edit);
+  await db
+    .update(onboardingListing)
+    .set({ overrides, updatedAt: new Date() })
+    .where(eq(onboardingListing.id, id));
+  return overrides;
 }
 
 /** Held listings are never auto-published. Releasing one sends it back through validation. */

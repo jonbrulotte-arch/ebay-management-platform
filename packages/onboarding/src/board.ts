@@ -2,8 +2,15 @@ import { asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import { onboardingListing, onboardingProduct, salsifyProduct, type Db } from '@emp/db';
 import type { ListingDraft } from '@emp/ebay';
 import { F } from '@emp/salsify';
-import { shipMethodFor, list, type ListingOverrides, type Problem, type Raw } from './map';
-import type { ListingState, VerifyResult } from './pipeline';
+import {
+  shipMethodFor,
+  list,
+  withInheritance,
+  type ListingOverrides,
+  type Problem,
+  type Raw,
+} from './map';
+import { loadRaw, type ListingState, type VerifyResult } from './pipeline';
 
 export interface BoardMember {
   salsifyId: string;
@@ -64,7 +71,13 @@ const memberCols = {
   listingId: onboardingProduct.listingId,
 };
 
-/** Every listing on the board with its products, newest activity first. */
+/** Compare SKUs ascending, numbers within them by value (41590-2 before 41590-10). */
+export const compareSku = (a: string, b: string) =>
+  a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
+
+const skuOf = (m: { partNumber: string | null; salsifyId: string }) => m.partNumber ?? m.salsifyId;
+
+/** Every listing on the board with its products, by SKU ascending (a listing by its first SKU). */
 export async function boardListings(db: Db): Promise<BoardListing[]> {
   const rows = await db.select().from(onboardingListing).orderBy(desc(onboardingListing.updatedAt));
   const members = await db
@@ -78,7 +91,15 @@ export async function boardListings(db: Db): Promise<BoardListing[]> {
     arr.push(m);
     byListing.set(listingId!, arr);
   }
-  return rows.map((r) => toBoard(r, byListing.get(r.id) ?? []));
+  const first = (l: BoardListing) => (l.members[0] ? skuOf(l.members[0]) : '');
+  return rows
+    .map((r) =>
+      toBoard(
+        r,
+        (byListing.get(r.id) ?? []).sort((x, y) => compareSku(skuOf(x), skuOf(y))),
+      ),
+    )
+    .sort((x, y) => compareSku(first(x), first(y)));
 }
 
 export async function boardListing(db: Db, id: number): Promise<BoardListing | null> {
@@ -91,7 +112,7 @@ export async function boardListing(db: Db, id: number): Promise<BoardListing | n
     .orderBy(asc(onboardingProduct.partNumber));
   return toBoard(
     row,
-    members.map(({ listingId: _l, ...m }) => m),
+    members.map(({ listingId: _l, ...m }) => m).sort((x, y) => compareSku(skuOf(x), skuOf(y))),
   );
 }
 
@@ -106,7 +127,7 @@ export async function skippedProducts(db: Db) {
     })
     .from(onboardingProduct)
     .where(sql`${onboardingProduct.onList} and ${onboardingProduct.skipReason} is not null`)
-    .orderBy(asc(onboardingProduct.partNumber));
+    .then((rows) => rows.sort((x, y) => compareSku(skuOf(x), skuOf(y))));
 }
 
 /**
@@ -144,4 +165,38 @@ export async function onboardingVocabulary(db: Db) {
       sampleName: samples.get(c.value) ?? null,
     })),
   };
+}
+
+/**
+ * JSP Category paths of each listing's products (inherited from Salsify parents), for filtering
+ * the board. Listing ID → paths.
+ */
+export async function jspCategoriesByListing(
+  db: Db,
+  listings: Pick<BoardListing, 'id' | 'members'>[],
+): Promise<Map<number, string[]>> {
+  const raws = await loadRaw(
+    db,
+    listings.flatMap((l) => l.members.map((m) => m.salsifyId)),
+  );
+  const out = new Map<number, string[]>();
+  for (const l of listings) {
+    const paths = new Set<string>();
+    for (const m of l.members) {
+      const raw = raws.get(m.salsifyId);
+      if (!raw) continue;
+      for (const p of list(
+        withInheritance(raw, (id) => raws.get(id)),
+        F.jspCategory,
+      ))
+        paths.add(
+          p
+            .split('|')
+            .map((x) => x.trim())
+            .join('|'),
+        );
+    }
+    out.set(l.id, [...paths].sort());
+  }
+  return out;
 }

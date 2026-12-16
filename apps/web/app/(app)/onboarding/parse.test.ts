@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatAxisValues, formatSpecifics, parseAxisValues, parseSpecifics } from './parse';
+import {
+  formatAxisValues,
+  formatSpecifics,
+  parseAxisValues,
+  parseBulkChanges,
+  parseSpecifics,
+} from './parse';
 import { formatSites, NONE, parseSettingsForm, parseSites } from './settings/parse';
 
 describe('board field parsers', () => {
@@ -85,5 +91,34 @@ describe('warehouse sites', () => {
   it('rejects a bad site number or ZIP code', () => {
     expect(parseSites('east = 53186')).toHaveProperty('error');
     expect(parseSites('0 = Waukesha, WI')).toHaveProperty('error');
+  });
+});
+
+describe('bulk editor changes', () => {
+  it('turns cells into override edits; empty cells remove the override', () => {
+    const m = parseBulkChanges(
+      JSON.stringify({
+        '7': {
+          title: ' New title ',
+          'spec:Type': 'Crayon',
+          'spec:Features': 'A; B ;',
+          categoryId: '',
+        },
+        '9': { 'spec:Color': '  ' },
+        x: { title: 'ignored' },
+      }),
+    );
+    expect(m.get(7)).toEqual({
+      title: 'New title',
+      categoryId: null,
+      itemSpecifics: { Type: ['Crayon'], Features: ['A', 'B'] },
+    });
+    expect(m.get(9)).toEqual({ itemSpecifics: { Color: null } });
+    expect(m.size).toBe(2);
+  });
+
+  it('rejects a category that is not a number, and unreadable input', () => {
+    expect(() => parseBulkChanges('{"1":{"categoryId":"gloves"}}')).toThrow(/category number/);
+    expect(() => parseBulkChanges('not json')).toThrow(/could not be read/);
   });
 });

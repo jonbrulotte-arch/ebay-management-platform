@@ -502,6 +502,35 @@ line as `site number = ZIP, City, ST`, and start as `0` and `1` = 89113 Las Vega
 43125 Groveport, OH. The item location ZIP in Settings is used when no listed site has stock;
 the listing then shows a warning. Each listing page shows where it ships from.
 
+**Filtering and bulk editing.** The board lists listings by SKU, in ascending order. Above the
+table you can filter by **eBay category** and by **JSP Category**. A JSP Category also matches
+everything under it, so `Safety` includes `Safety › Gloves`. The tab counts follow the filters.
+
+To edit many listings at once:
+
+1. Tick listings, or use the box in the header to tick every listing shown.
+2. Choose **Bulk edit ticked**.
+
+The bulk editor is a grid with one row per listing. It has columns for the title, the eBay
+category and each item specific of the listings' categories:
+
+- **Columns shown:** required and recommended item specifics come first. **Show all item
+  specifics** adds the rest.
+- **Greyed values:** a greyed value is what the listing has now. Typing in a cell overrides it, and
+  clearing the cell goes back to it.
+- **Unavailable cells:** a cell is grey and locked where the item specific isn't in that listing's
+  category, or where it is set per variation.
+- **Excel-style editing:**
+  - Arrow keys and Enter move between cells.
+  - Esc undoes a cell.
+  - Ctrl+D copies the cell above.
+  - The arrow in a column header copies the column's first value into the empty cells below it.
+  - A block copied from Excel pastes across the cells.
+- **Saving:** **Save changes** saves only the changed cells, checks each changed listing again,
+  and records each one in the audit log. Bulk editing needs the `listings.publish` permission.
+  Listings already sent to eBay are left out. **Group ticked listings** uses the same ticks, and
+  works only for listings without variations.
+
 ### Backups and restore
 
 The platform backs itself up: every night at 1:30 AM ET the worker writes an encrypted `pg_dump`

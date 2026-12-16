@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { RefreshCw, Settings2 } from 'lucide-react';
+import { RefreshCw, Settings2, Table2 } from 'lucide-react';
 import {
   boardListings,
+  categoryDetails,
   EDITABLE_STATES,
   getOnboardingSettings,
+  jspCategoriesByListing,
   skippedProducts,
   type BoardListing,
   type ListingState,
@@ -13,14 +15,26 @@ import { Alert, SubmitButton } from '@/components/form';
 import { EmptyRow, Page, Table, Td, Th, Tr } from '@/components/page';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { Badge } from '@/components/ui/badge';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { can, requireUser } from '@/lib/auth';
 import { db } from '@/lib/server';
 import { cn } from '@/lib/utils';
 import { groupFamily, groupSelected, refreshBoard } from './actions';
+import { SelectAll, TickedCount } from './selection';
 import { errorsOf, money, StateBadge, warningsOf } from './state';
 
 export const metadata: Metadata = { title: 'Onboarding' };
 export const dynamic = 'force-dynamic';
+
+/** Filter values for "any" and "not set" (Radix Select can't hold an empty value). */
+const ALL = 'all';
+const NONE = 'none';
 
 const VIEWS: { key: string; label: string; states: ListingState[] | null }[] = [
   { key: 'attention', label: 'Needs attention', states: ['error', 'failed'] },
@@ -57,10 +71,16 @@ function quantity(l: BoardListing) {
 export default async function OnboardingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; ok?: string; error?: string }>;
+  searchParams: Promise<{
+    view?: string;
+    cat?: string;
+    jsp?: string;
+    ok?: string;
+    error?: string;
+  }>;
 }) {
   const user = await requireUser('onboarding.view');
-  const { view = 'attention', ok, error } = await searchParams;
+  const { view = 'attention', cat = ALL, jsp = ALL, ok, error } = await searchParams;
   const canPublish = can(user, 'listings.publish');
   const [listings, skipped, settings] = await Promise.all([
     boardListings(db()),
@@ -68,13 +88,42 @@ export default async function OnboardingPage({
     getOnboardingSettings(db()),
   ]);
 
+  // Category filters: the eBay category of the listing, and its products' JSP Category (a path
+  // matches itself and everything under it).
+  const jspOf = await jspCategoriesByListing(db(), listings);
+  const ebayCats = [
+    ...new Set(listings.map((l) => l.draft?.categoryId).filter(Boolean)),
+  ] as string[];
+  const catNames = await categoryDetails(db(), ebayCats);
+  const jspPaths = [
+    ...new Set(
+      [...jspOf.values()]
+        .flat()
+        .flatMap((p) => p.split('|').map((_, i, a) => a.slice(0, i + 1).join('|'))),
+    ),
+  ].sort();
+  const inCategory = (l: BoardListing) =>
+    (cat === ALL || (cat === NONE ? !l.draft?.categoryId : l.draft?.categoryId === cat)) &&
+    (jsp === ALL ||
+      (jsp === NONE
+        ? !jspOf.get(l.id)?.length
+        : (jspOf.get(l.id) ?? []).some((p) => p === jsp || p.startsWith(`${jsp}|`))));
+  const filtered = listings.filter(inCategory);
+  const filtering = cat !== ALL || jsp !== ALL;
+  const query = (v: string) => {
+    const q = new URLSearchParams({ view: v });
+    if (cat !== ALL) q.set('cat', cat);
+    if (jsp !== ALL) q.set('jsp', jsp);
+    return `/onboarding?${q}`;
+  };
+
   const current = VIEWS.find((v) => v.key === view);
   const shown =
     view === 'skipped'
       ? []
-      : listings.filter((l) => !current?.states || current.states.includes(l.state));
+      : filtered.filter((l) => !current?.states || current.states.includes(l.state));
   const count = (states: ListingState[] | null) =>
-    states ? listings.filter((l) => states.includes(l.state)).length : listings.length;
+    states ? filtered.filter((l) => states.includes(l.state)).length : filtered.length;
 
   // Families split across separate single listings that could be grouped.
   const families = new Map<string, BoardListing[]>();
@@ -134,7 +183,7 @@ export default async function OnboardingPage({
         {[...VIEWS, { key: 'skipped', label: 'Skipped', states: null }].map((v) => (
           <Link
             key={v.key}
-            href={`/onboarding?view=${v.key}`}
+            href={query(v.key)}
             className={cn(
               'rounded-md px-3 py-1.5 text-sm font-medium',
               v.key === view ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100',
@@ -147,6 +196,68 @@ export default async function OnboardingPage({
           </Link>
         ))}
       </nav>
+
+      {view !== 'skipped' ? (
+        <form action="/onboarding" className="flex flex-wrap items-end gap-3">
+          <input type="hidden" name="view" value={view} />
+          <div>
+            <label htmlFor="cat" className="mb-1 block text-xs font-medium text-gray-500">
+              eBay category
+            </label>
+            <Select name="cat" defaultValue={cat}>
+              <SelectTrigger id="cat" className="w-80 [&>span]:truncate">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All eBay categories</SelectItem>
+                <SelectItem value={NONE}>No eBay category yet</SelectItem>
+                {ebayCats
+                  // The last two levels of the path keep the trigger readable.
+                  .map((c) => ({
+                    id: c,
+                    name: (catNames.get(c)?.path ?? c).split(' > ').slice(-2).join(' › '),
+                  }))
+                  .sort((a, b) => a.name.localeCompare(b.name))
+                  .map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name} · {c.id}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <label htmlFor="jsp" className="mb-1 block text-xs font-medium text-gray-500">
+              JSP Category
+            </label>
+            <Select name="jsp" defaultValue={jsp}>
+              <SelectTrigger id="jsp" className="w-80 [&>span]:truncate">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All JSP Categories</SelectItem>
+                <SelectItem value={NONE}>No JSP Category</SelectItem>
+                {jspPaths.map((p) => (
+                  <SelectItem key={p} value={p}>
+                    {p.split('|').join(' › ')}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <button type="submit" className={buttonVariants({ variant: 'outline' })}>
+            Filter
+          </button>
+          {filtering ? (
+            <Link
+              href={`/onboarding?view=${view}`}
+              className="pb-2 text-sm text-blue-600 hover:underline"
+            >
+              Clear filters
+            </Link>
+          ) : null}
+        </form>
+      ) : null}
 
       {view === 'skipped' ? (
         <Table>
@@ -198,17 +309,36 @@ export default async function OnboardingPage({
           ) : null}
 
           {canPublish ? (
-            <form id="group-selected" action={groupSelected} className="flex justify-end">
-              <SubmitButton size="sm" variant="outline" pending="Grouping…">
+            <form
+              id="selected"
+              action="/onboarding/bulk"
+              method="get"
+              className="flex flex-wrap items-center justify-end gap-3"
+            >
+              <TickedCount form="selected" />
+              <SubmitButton
+                size="sm"
+                variant="outline"
+                formAction={groupSelected}
+                pending="Grouping…"
+              >
                 Group ticked listings
               </SubmitButton>
+              <button type="submit" className={buttonVariants({ size: 'sm' })}>
+                <Table2 className="h-4 w-4" />
+                Bulk edit ticked
+              </button>
             </form>
           ) : null}
 
           <Table>
             <thead>
               <tr>
-                {canPublish ? <Th className="w-8" /> : null}
+                {canPublish ? (
+                  <Th className="w-8">
+                    <SelectAll form="selected" />
+                  </Th>
+                ) : null}
                 <Th>Listing</Th>
                 <Th>SKU</Th>
                 <Th className="text-right">Price</Th>
@@ -222,17 +352,17 @@ export default async function OnboardingPage({
                 shown.map((l) => {
                   const errors = errorsOf(l.problems);
                   const warnings = warningsOf(l.problems);
-                  const pickable = l.kind === 'single' && EDITABLE_STATES.includes(l.state);
+                  const pickable = EDITABLE_STATES.includes(l.state);
                   return (
                     <Tr key={l.id}>
                       {canPublish ? (
                         <Td>
-                          {pickable && l.members[0] ? (
+                          {pickable ? (
                             <input
                               type="checkbox"
-                              name="product"
-                              value={l.members[0].salsifyId}
-                              form="group-selected"
+                              name="id"
+                              value={l.id}
+                              form="selected"
                               aria-label={`Select ${l.title}`}
                               className="h-4 w-4 rounded border-gray-300 text-blue-600"
                             />
@@ -290,7 +420,9 @@ export default async function OnboardingPage({
               ) : (
                 <EmptyRow cols={canPublish ? 7 : 6}>
                   {listings.length
-                    ? 'Nothing here.'
+                    ? filtering
+                      ? 'No listings in this view match the filters.'
+                      : 'Nothing here.'
                     : 'No listings yet. They appear after the Salsify onboarding list is checked.'}
                 </EmptyRow>
               )}
