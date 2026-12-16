@@ -1,0 +1,103 @@
+import { inventoryConfigFromEnv, mysqlInventory } from '@emp/inventory';
+import type { BackupConfig } from '@emp/backup';
+import { loadEnv, requireEnv, type Env } from '@emp/config';
+import { createDb, DbTokenStore, type Db } from '@emp/db';
+import {
+  AccountClient,
+  EbayOAuth,
+  EbayRestClient,
+  FinancesClient,
+  FulfillmentClient,
+  getUserAccessToken,
+  TaxonomyClient,
+  TradingClient,
+} from '@emp/ebay';
+import { GraphMailer } from '@emp/mail';
+import type { OnboardingDeps } from '@emp/onboarding';
+import type { PayoutDeps } from '@emp/payouts';
+import { SalsifyClient } from '@emp/salsify';
+
+export interface Context {
+  env: Env;
+  db: Db;
+  close: () => Promise<void>;
+  salsify: () => SalsifyClient;
+  trading: () => TradingClient;
+  ebayOAuth: () => EbayOAuth;
+  payoutDeps: () => PayoutDeps;
+  mailer: () => GraphMailer;
+  backupConfig: () => BackupConfig;
+  onboardingDeps: () => OnboardingDeps;
+  taxonomy: () => TaxonomyClient;
+}
+
+/** Wire up clients lazily, so Salsify-only commands work before eBay is configured and vice versa. */
+export function createContext(env: Env = loadEnv()): Context {
+  const { db, sql } = createDb(env.DATABASE_URL);
+  const ebayOAuth = () =>
+    new EbayOAuth({
+      env: env.EBAY_ENV,
+      clientId: requireEnv(env, 'EBAY_CLIENT_ID'),
+      clientSecret: requireEnv(env, 'EBAY_CLIENT_SECRET'),
+      ruName: requireEnv(env, 'EBAY_RU_NAME'),
+    });
+  const invConfig = inventoryConfigFromEnv();
+  const inventory = invConfig ? mysqlInventory(invConfig) : null;
+  const userToken = () =>
+    getUserAccessToken(new DbTokenStore(db, requireEnv(env, 'TOKEN_ENCRYPTION_KEY')), ebayOAuth());
+  return {
+    env,
+    db,
+    close: async () => {
+      await inventory?.close();
+      await sql.end();
+    },
+    salsify: () =>
+      new SalsifyClient({
+        orgId: requireEnv(env, 'SALSIFY_ORG_ID'),
+        apiToken: requireEnv(env, 'SALSIFY_API_TOKEN'),
+      }),
+    ebayOAuth,
+    trading: () => new TradingClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
+    payoutDeps: () => {
+      const rest = new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken });
+      return {
+        db,
+        finances: new FinancesClient(rest),
+        fulfillment: new FulfillmentClient(rest),
+        account: new AccountClient(rest),
+        timeZone: env.PAYOUT_REPORT_TIME_ZONE,
+      };
+    },
+    mailer: () =>
+      new GraphMailer({
+        tenantId: requireEnv(env, 'MS_GRAPH_TENANT_ID'),
+        clientId: requireEnv(env, 'MS_GRAPH_CLIENT_ID'),
+        clientSecret: requireEnv(env, 'MS_GRAPH_CLIENT_SECRET'),
+        sender: requireEnv(env, 'MAIL_FROM'),
+      }),
+    taxonomy: () =>
+      new TaxonomyClient(new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken })),
+    onboardingDeps: () => {
+      const rest = new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken });
+      const salsify = new SalsifyClient({
+        orgId: requireEnv(env, 'SALSIFY_ORG_ID'),
+        apiToken: requireEnv(env, 'SALSIFY_API_TOKEN'),
+      });
+      const taxonomy = new TaxonomyClient(rest);
+      return {
+        db,
+        salsify,
+        trading: new TradingClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
+        fetchAspects: (categoryId) => taxonomy.aspects(categoryId),
+        listId: env.SALSIFY_ONBOARDING_LIST_ID,
+        inventory,
+      };
+    },
+    backupConfig: () => ({
+      databaseUrl: env.DATABASE_URL,
+      dir: env.BACKUP_DIR,
+      encryptionKey: requireEnv(env, 'TOKEN_ENCRYPTION_KEY'),
+    }),
+  };
+}
