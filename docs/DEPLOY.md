@@ -131,7 +131,16 @@ If you lose the password, you lose access to the database volume.
 ## 4. Build and start the platform
 
 ```bash
-cd /home/jsadmin/jsproducts/ebay-platform && docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+cd /home/jsadmin/jsproducts/ebay-platform && ./deploy/deploy.sh
+```
+
+The script checks the server, builds, starts the platform and waits until it is healthy (see
+[The deploy script](#the-deploy-script)). On a first install it also creates `deploy/.env`
+and generates the secrets from §3 that are still empty, so you can run it before §3 and fill
+in the rest afterwards. Without the script, the same is:
+
+```bash
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 ```
 
 ```bash
@@ -372,14 +381,68 @@ To keep the commands short, set this alias in your shell profile:
 alias emp='docker compose -f /home/jsadmin/jsproducts/ebay-platform/deploy/docker-compose.yml --env-file /home/jsadmin/jsproducts/ebay-platform/deploy/.env'
 ```
 
-| Task                        | Command                                                                                                  |
-| --------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Status                      | `emp ps -a`                                                                                              |
-| Logs (follow)               | `emp logs -f web worker`                                                                                 |
-| Restart                     | `emp restart web worker`                                                                                 |
-| Stop / start                | `emp down` / `emp up -d` (`down` keeps the database volume; never add `-v`)                              |
-| Update to the latest `main` | `cd /home/jsadmin/jsproducts/ebay-platform && git pull && emp up -d --build && ./deploy/relay.sh deploy` |
-| Relay live logs             | `./deploy/relay.sh tail`                                                                                 |
+| Task                         | Command                                                                     |
+| ---------------------------- | --------------------------------------------------------------------------- |
+| Status                       | `emp ps -a`                                                                 |
+| Logs (follow)                | `emp logs -f web worker`                                                    |
+| Restart                      | `emp restart web worker`                                                    |
+| Stop / start                 | `emp down` / `emp up -d` (`down` keeps the database volume; never add `-v`) |
+| Update to the latest version | `/home/jsadmin/jsproducts/ebay-platform/deploy/deploy.sh` (see below)       |
+| Relay live logs              | `./deploy/relay.sh tail`                                                    |
+
+### The deploy script
+
+`deploy/deploy.sh` installs and updates the platform. Run it as `jsadmin`. It never prints
+secrets, and it keeps a log of each run in `deploy/logs/` (the newest 30).
+
+```bash
+cd /home/jsadmin/jsproducts/ebay-platform && ./deploy/deploy.sh
+```
+
+A deploy runs these steps and stops at the first problem:
+
+1. **Checks:** Docker and Compose, free disk space, port 8022, and that the checkout has no hand
+   edits.
+2. **Settings:** checks `deploy/.env`. On a first install it generates the missing secrets.
+   Settings added to `deploy/.env.example` since are appended empty. It lists the features
+   that aren't set up yet, and checks the inventory tunnel.
+3. **Backup:** takes a database backup before changing anything. If the backup fails, nothing
+   is changed.
+4. **Code:** gets the branch from GitHub, by fast-forward only.
+5. **Build:** builds the new image while the old version keeps running. The old image is kept
+   as `ebay-platform:previous`.
+6. **Start:** starts the new version. Database migrations run first.
+7. **Verify:** waits up to 4 minutes for the health check, and checks the worker and Postgres.
+8. **Relay:** redeploys the Cloudflare relay Worker if `apps/relay` changed.
+9. **Summary:** lists what changed, and on a first install the command that creates the first
+   Admin.
+
+If the new version doesn't come up healthy, the script shows the containers and their last log
+lines, and says how to roll back.
+
+| Command                                 | What it does                                                    |
+| --------------------------------------- | --------------------------------------------------------------- |
+| `./deploy/deploy.sh`                    | Install or update the branch checked out now                    |
+| `./deploy/deploy.sh --branch main`      | Switch to and deploy another branch (e.g. once PR #1 is merged) |
+| `./deploy/deploy.sh check`              | Run the checks only; changes nothing                            |
+| `./deploy/deploy.sh status`             | Containers, health, deployed version, newest backups, disk      |
+| `./deploy/deploy.sh backup`             | Take a database backup now                                      |
+| `./deploy/deploy.sh logs [web\|worker]` | Follow the logs                                                 |
+| `./deploy/deploy.sh rollback`           | Go back to the last version that came up healthy                |
+
+Deploy options:
+
+- `--no-backup`: skip the backup taken before the update.
+- `--no-pull`: deploy the code on disk as it is.
+- `--relay` / `--no-relay`: always or never redeploy the relay Worker.
+- `--prune`: delete unused old images afterwards.
+- `--yes`: don't ask before a rollback.
+
+**Rollback** restarts the previous image and leaves the database as it is. New tables from the
+newer version stay in place, and the older version ignores them. If the newer version also
+changed data you need back, the script prints the command that restores the backup taken before
+it. That restore replaces **all** data. Once a fixed version is on GitHub, run
+`./deploy/deploy.sh` to go forward again.
 
 ### Users, roles and sign-in
 
@@ -678,6 +741,9 @@ Keep a copy of `deploy/.env` and `deploy/.env.cloudflare` in your password manag
 | Test email: "ErrorInvalidUser" / HTTP 404                     | `MAIL_FROM` isn't a mailbox in your Microsoft 365 organization.                                                                                                                                                               |
 | Onboarding: "eBay rejected this listing"                      | The eBay message names the problem, usually a required item specific or a category that isn't a leaf. Fix it, then **Check again**. The retry cannot create a duplicate listing.                                              |
 | Onboarding: "Salsify update pending"                          | The eBay listing exists but the Salsify write-back failed (shown on the listing). It retries every 15 minutes; check that the Salsify API user can edit the eBay properties (`docs/SETUP.md` §2).                             |
+| `deploy.sh`: "changed by hand"                                | Someone edited files in the checkout. `git status` shows them; `git checkout -- <file>` undoes an edit. Settings belong in `deploy/.env`, which isn't part of the checkout.                                                   |
+| `deploy.sh`: "can't be updated by fast-forward"               | The server's branch has its own commits. Compare with `git log origin/<branch>..<branch>`; if they aren't needed, `git reset --hard origin/<branch>`.                                                                         |
+| `deploy.sh`: "Another deploy is running"                      | Wait for it to finish. If none is running, the lock is left over from a crash: run the deploy again (the lock is released when its process ends).                                                                             |
 | Port 8022 already in use                                      | `sudo ss -ltnp 'sport = :8022'`                                                                                                                                                                                               |
 
 ---
