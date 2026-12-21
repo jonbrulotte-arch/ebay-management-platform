@@ -17,6 +17,7 @@ COPY packages/db/package.json packages/db/
 COPY packages/ebay/package.json packages/ebay/
 COPY packages/inventory/package.json packages/inventory/
 COPY packages/mail/package.json packages/mail/
+COPY packages/offers/package.json packages/offers/
 COPY packages/onboarding/package.json packages/onboarding/
 COPY packages/payouts/package.json packages/payouts/
 COPY packages/salsify/package.json packages/salsify/

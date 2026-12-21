@@ -573,6 +573,49 @@ answers, because eBay takes a few seconds for each one:
 - **Following progress:** reload the page.
 - **Interrupted:** if the web container restarts partway, the listings not yet sent stay in Ready.
 
+### Send Offers
+
+**Send Offers** lists the listings where eBay says buyers are interested (watching or with the
+item in their cart) and a seller offer can be sent. It uses eBay's Negotiation API through the
+existing eBay connection; no new setup is needed.
+
+**Who can do what.** The permissions are `offers.view` to see the page, `offers.send` to check
+eBay and send, and `offers.settings` to change the preset and the schedule. Managers get all
+three; Viewers can only look.
+
+**Sending by hand:**
+
+1. Choose **Check eBay now** to get eBay's current list.
+2. Adjust the discount and message if needed. They start from the preset in Settings.
+3. Tick listings and choose **Send offers for ticked**, then confirm.
+
+eBay sends the offer to every interested buyer of each listing. Buyers can accept it but not
+counter it, and eBay sets how long it lasts. Up to 15 listings are sent while the page waits;
+more are sent after it answers, so reload the History tab to follow them.
+
+**Settings (Send Offers → Settings):**
+
+- **Preset offer:** the discount, at least 5% (eBay's minimum), and a plain-text message of up
+  to 2,000 characters.
+- **Schedule:** off by default. When it's on, the worker checks every hour. At the set hour
+  (US Eastern), once a day, it asks eBay for eligible listings and sends the preset offer to up
+  to the set number of them.
+- **Days between offers:** a listing that received an offer is held back for this long.
+  Offers eBay refused don't count.
+- **Minimum price:** listings priced below it are held back.
+- **Excluded item numbers:** these listings never get offers.
+
+Held-back listings stay on the page, greyed out, with the reason.
+
+**History** shows every offer that was sent or not sent, with eBay's reason, and who sent it: a
+person or the schedule.
+
+**When sending stops.** eBay refusing one listing doesn't stop the others; the usual reasons are
+an offer already active or no buyers left. A problem that would fail them all (eBay
+disconnected, sign-in expired, eBay down, throttled) stops the run after the first listing. The
+schedule then tries again the next day. If eBay is unreachable when the schedule starts, it tries
+again the next hour.
+
 ### Backups and restore
 
 The platform backs itself up: every night at 1:30 AM ET the worker writes an encrypted `pg_dump`

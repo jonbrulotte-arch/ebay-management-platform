@@ -18,6 +18,7 @@
     "@emp/ebay": "workspace:*",
     "@emp/inventory": "workspace:*",
     "@emp/mail": "workspace:*",
+    "@emp/offers": "workspace:*",
     "@emp/onboarding": "workspace:*",
     "@emp/payouts": "workspace:*",
     "@emp/salsify": "workspace:*",

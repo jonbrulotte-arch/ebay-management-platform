@@ -10,6 +10,7 @@ const config: NextConfig = {
     '@emp/ebay',
     '@emp/inventory',
     '@emp/mail',
+    '@emp/offers',
     '@emp/onboarding',
     '@emp/payouts',
     '@emp/salsify',

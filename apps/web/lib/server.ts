@@ -10,10 +10,12 @@ import {
   FinancesClient,
   FulfillmentClient,
   getUserAccessToken,
+  NegotiationClient,
   PoliciesClient,
   TaxonomyClient,
   TradingClient,
 } from '@emp/ebay';
+import type { OfferDeps } from '@emp/offers';
 import type { InventoryReader, OnboardingDeps } from '@emp/onboarding';
 import { SalsifyClient } from '@emp/salsify';
 import { GraphMailer } from '@emp/mail';
@@ -170,4 +172,9 @@ export async function shippingPolicies(): Promise<{ id: string; name: string }[]
   } catch {
     return null;
   }
+}
+
+/** Clients for the Send Offers pages (eBay Negotiation API with the seller's token). */
+export function offerDeps(): OfferDeps {
+  return { db: db(), negotiation: new NegotiationClient(userRest()) };
 }

@@ -9,10 +9,12 @@ import {
   FinancesClient,
   FulfillmentClient,
   getUserAccessToken,
+  NegotiationClient,
   TaxonomyClient,
   TradingClient,
 } from '@emp/ebay';
 import { GraphMailer } from '@emp/mail';
+import type { OfferDeps } from '@emp/offers';
 import type { OnboardingDeps } from '@emp/onboarding';
 import type { PayoutDeps } from '@emp/payouts';
 import { SalsifyClient } from '@emp/salsify';
@@ -29,6 +31,7 @@ export interface Context {
   backupConfig: () => BackupConfig;
   onboardingDeps: () => OnboardingDeps;
   taxonomy: () => TaxonomyClient;
+  offerDeps: () => OfferDeps;
 }
 
 /** Wire up clients lazily, so Salsify-only commands work before eBay is configured and vice versa. */
@@ -94,6 +97,12 @@ export function createContext(env: Env = loadEnv()): Context {
         inventory,
       };
     },
+    offerDeps: () => ({
+      db,
+      negotiation: new NegotiationClient(
+        new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
+      ),
+    }),
     backupConfig: () => ({
       databaseUrl: env.DATABASE_URL,
       dir: env.BACKUP_DIR,

@@ -43,6 +43,13 @@
       "when": 1797383554521,
       "tag": "0005_ebay_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797880095812,
+      "tag": "0006_offers",
+      "breakpoints": true
     }
   ]
 }

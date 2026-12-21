@@ -38,7 +38,13 @@ export function SelectAll({ form }: { form: string }) {
 }
 
 /** "3 ticked", kept up to date as boxes change. */
-export function TickedCount({ form }: { form: string }) {
+export function TickedCount({
+  form,
+  idle = 'Tick listings to edit them together',
+}: {
+  form: string;
+  idle?: string;
+}) {
   const [n, setN] = useState(0);
   useEffect(() => {
     const sync = () => setN(boxes(form).filter((b) => b.checked).length);
@@ -46,11 +52,7 @@ export function TickedCount({ form }: { form: string }) {
     sync();
     return () => document.removeEventListener('change', sync);
   }, [form]);
-  return (
-    <span className="text-sm text-gray-500">
-      {n ? `${n} ticked` : 'Tick listings to edit them together'}
-    </span>
-  );
+  return <span className="text-sm text-gray-500">{n ? `${n} ticked` : idle}</span>;
 }
 
 /** Submits the ticked listings to `action` after the user confirms publishing them to eBay. */

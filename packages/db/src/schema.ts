@@ -332,3 +332,37 @@ export const ebayCategory = pgTable(
   },
   (t) => [index('ebay_category_leaf_idx').on(t.leaf)],
 );
+
+/** Listings eBay last said an offer can be sent for (they have watchers or abandoned carts). */
+export const offerEligible = pgTable('offer_eligible', {
+  listingId: text('listing_id').primaryKey(),
+  foundAt: ts('found_at').notNull().defaultNow(),
+});
+
+/** Every offer to interested buyers the platform sent (or tried to), by hand or on the schedule. */
+export const offerSent = pgTable(
+  'offer_sent',
+  {
+    id: serial('id').primaryKey(),
+    listingId: text('listing_id').notNull(),
+    sku: text('sku'),
+    title: text('title'),
+    price: numeric('price', { precision: 12, scale: 2 }),
+    discountPercent: numeric('discount_percent', { precision: 5, scale: 2 }).notNull(),
+    message: text('message').notNull(),
+    /** sent | failed */
+    status: text('status').notNull(),
+    /** How many buyers eBay sent the offer to. */
+    buyers: integer('buyers').notNull().default(0),
+    offerIds: jsonb('offer_ids').notNull().default([]),
+    error: text('error'),
+    /** Sent by the schedule rather than a person. */
+    auto: boolean('auto').notNull().default(false),
+    userId: integer('user_id'),
+    sentAt: ts('sent_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('offer_sent_listing_idx').on(t.listingId, t.sentAt),
+    index('offer_sent_at_idx').on(t.sentAt),
+  ],
+);

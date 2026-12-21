@@ -14,6 +14,9 @@ export const PERMISSIONS = {
   'salsify.writeback': 'Write eBay IDs back to Salsify (needed to publish)',
   'onboarding.settings':
     'Change onboarding settings: policies, categories, description, auto-publish',
+  'offers.view': 'View listings eligible for offers and the offers sent',
+  'offers.send': 'Send offers to interested buyers on eBay',
+  'offers.settings': 'Change the preset offer, message and automatic sending',
   'users.manage': 'Invite, change and disable users',
   'roles.manage': 'Create and edit roles',
   'backups.manage': 'Create, download, verify and restore backups',
@@ -49,13 +52,16 @@ export const DEFAULT_ROLES: { name: string; description: string; permissions: Pe
       'listings.publish',
       'salsify.writeback',
       'onboarding.settings',
+      'offers.view',
+      'offers.send',
+      'offers.settings',
       'audit.view',
     ],
   },
   {
     name: 'Viewer',
-    description: 'Read-only: dashboard, payout reports and the onboarding board',
-    permissions: ['dashboard.view', 'payouts.view', 'onboarding.view'],
+    description: 'Read-only: dashboard, payout reports, the onboarding board and offers',
+    permissions: ['dashboard.view', 'payouts.view', 'onboarding.view', 'offers.view'],
   },
 ];
 
