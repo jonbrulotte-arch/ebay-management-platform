@@ -594,3 +594,25 @@ export const offerSale = pgTable(
   },
   (t) => [index('offer_sale_offer_idx').on(t.offerSentId)],
 );
+
+/** The cheapest other seller for each of our listings with a UPC (Browse API, weekly rotation). */
+export const competitorPrice = pgTable(
+  'competitor_price',
+  {
+    itemId: text('item_id').primaryKey(),
+    gtin: text('gtin').notNull(),
+    ourPrice: numeric('our_price', { precision: 12, scale: 2 }),
+    /** How many other sellers' new, fixed-price listings eBay found. */
+    competitors: integer('competitors').notNull().default(0),
+    lowestItemId: text('lowest_item_id'),
+    lowestTitle: text('lowest_title'),
+    lowestSeller: text('lowest_seller'),
+    lowestPrice: numeric('lowest_price', { precision: 12, scale: 2 }),
+    lowestShipping: numeric('lowest_shipping', { precision: 12, scale: 2 }),
+    /** Price + shipping (shipping counted as 0 when eBay gives none). */
+    lowestTotal: numeric('lowest_total', { precision: 12, scale: 2 }),
+    error: text('error'),
+    checkedAt: ts('checked_at').notNull().defaultNow(),
+  },
+  (t) => [index('competitor_price_checked_idx').on(t.checkedAt)],
+);

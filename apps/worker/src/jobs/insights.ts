@@ -1,5 +1,6 @@
 import {
   listingChecksJob,
+  refreshCompetitorPrices,
   refreshDiscontinued,
   refreshListingTraffic,
   refreshReturns,
@@ -40,5 +41,12 @@ export async function discontinuedJob(ctx: Context) {
 export async function returnsJob(ctx: Context) {
   const r = await refreshReturns(ctx.returnsDeps());
   log('info', 'returns read', r);
+  return r;
+}
+
+/** Nightly: a seventh of the listings with a UPC against other sellers' prices. */
+export async function competitorPricesJob(ctx: Context) {
+  const r = await refreshCompetitorPrices(ctx.competitorDeps());
+  log('info', 'competitor prices checked', r);
   return r;
 }

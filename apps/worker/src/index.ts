@@ -13,6 +13,7 @@ import {
 import { createContext } from './context';
 import { alertsEmailJob } from './jobs/alertsEmail';
 import {
+  competitorPricesJob,
   discontinuedJob,
   listingChecksWorkerJob,
   listingPerformanceJob,
@@ -63,6 +64,7 @@ const handlers: Record<string, () => Promise<unknown>> = {
   [JOBS.listingPerformance.name]: () => listingPerformanceJob(ctx),
   [JOBS.discontinued.name]: () => discontinuedJob(ctx),
   [JOBS.returns.name]: () => returnsJob(ctx),
+  [JOBS.competitorPrices.name]: () => competitorPricesJob(ctx),
 };
 
 const abandoned = await closeAbandonedRuns(ctx.db);

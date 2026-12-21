@@ -5,6 +5,8 @@ import { createDb, DbTokenStore, type Db } from '@emp/db';
 import {
   AccountClient,
   AnalyticsClient,
+  BrowseClient,
+  cachedApplicationToken,
   EbayOAuth,
   EbayRestClient,
   FinancesClient,
@@ -17,6 +19,7 @@ import {
 } from '@emp/ebay';
 import { GraphMailer } from '@emp/mail';
 import type {
+  CompetitorDeps,
   DiscontinuedDeps,
   ListingCheckDeps,
   PerformanceDeps,
@@ -46,6 +49,7 @@ export interface Context {
   performanceDeps: () => PerformanceDeps;
   discontinuedDeps: () => DiscontinuedDeps;
   returnsDeps: () => ReturnsDeps;
+  competitorDeps: () => CompetitorDeps;
   listingCheckDeps: () => ListingCheckDeps;
 }
 
@@ -131,6 +135,15 @@ export function createContext(env: Env = loadEnv()): Context {
       ),
     }),
     discontinuedDeps: () => ({ db, inventory }),
+    competitorDeps: () => ({
+      db,
+      browse: new BrowseClient(
+        new EbayRestClient({
+          env: env.EBAY_ENV,
+          getAccessToken: cachedApplicationToken(ebayOAuth()),
+        }),
+      ),
+    }),
     returnsDeps: () => ({
       db,
       postOrder: new PostOrderClient(

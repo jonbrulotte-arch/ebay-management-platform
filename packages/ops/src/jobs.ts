@@ -140,6 +140,15 @@ export const JOBS = {
     manual: true,
     usesEbay: true,
   },
+  competitorPrices: {
+    name: 'competitor-prices',
+    cron: '30 1 * * *',
+    label: 'Competitor prices',
+    schedule: 'Daily, 1:30 AM',
+    description: 'Checks a seventh of the listings with a UPC against other sellers on eBay.',
+    manual: true,
+    usesEbay: true,
+  },
   returns: {
     name: 'returns',
     cron: '25 */4 * * *',

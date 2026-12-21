@@ -705,7 +705,7 @@ stock (the inventory database, `MANGO_DB_*`):
 Nothing is ended automatically.
 
 After the first deploy, start the new jobs (Seller standing, Listing checks, Listing performance,
-Discontinued listings, Returns and cases) from **Scheduled jobs → Run now** rather than waiting a day. The first
+Discontinued listings, Returns and cases, Competitor prices, Offer results) from **Scheduled jobs → Run now** rather than waiting a day. The first
 Listing checks run reads 500 listings; the rest follow over the next few days.
 
 ### Returns and cases
@@ -722,6 +722,20 @@ buyer names are stored):
 
 Responding still happens in Seller Hub; alerts clear on the next read after you respond.
 Permission `returns.view` (Managers and Viewers).
+
+### Competitor prices
+
+**Competitors** (sidebar) shows, for each live listing with a UPC or EAN, the cheapest other
+seller on eBay: new, fixed-price US listings found by the product's UPC (Browse API, with the
+app's own token), compared by their price + shipping against your item price. The **Competitor
+prices** job (nightly, 1:30 AM) checks a seventh of the listings each night, so every listing is
+checked weekly (about 350 lookups a night for ~2,400 listings). Your own listings are left out.
+
+Views: **Undercut** (more than 5% cheaper; one alert while any are), **Within 5%**, **You're
+cheapest** and **No other sellers**. A very large gap often means eBay matched a different item
+(a part, a lot or a kit), so check the listing before changing a price. UPCs come from the Listing
+checks job, so the watch fills in as that job reads listings. Permission `competitors.view`
+(Managers and Viewers).
 
 ### Send Offers
 

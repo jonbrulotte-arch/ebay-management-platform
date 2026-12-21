@@ -92,6 +92,13 @@
       "when": 1797887713528,
       "tag": "0012_offer_sale",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797887928051,
+      "tag": "0013_competitor_price",
+      "breakpoints": true
     }
   ]
 }
