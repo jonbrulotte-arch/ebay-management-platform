@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { inArray } from 'drizzle-orm';
 import { RefreshCw, Send, SkipForward, Undo2 } from 'lucide-react';
@@ -7,18 +8,28 @@ import {
   FIELD_LABELS,
   fieldCounts,
   getUpdateSettings,
+  knownProperties,
   listChanges,
-  PACKAGE_SOURCES,
+  mappingCoverage,
   packageLabel,
+  previewMapping,
   recentUpdates,
+  SIZE_UNITS,
+  UNIT_LABELS,
+  unknownProperties,
   UPDATE_FIELDS,
   UPDATES_PATH,
+  WEIGHT_UNITS,
   type ChangeStatus,
+  type FieldMapping,
   type UpdateField,
+  type UpdateSettings,
 } from '@emp/updates';
 import type { PackageDetails } from '@emp/ebay';
 import { EmptyRow, Page, Table, Td, Th, Tr } from '@/components/page';
-import { Label, SubmitButton } from '@/components/form';
+import { Alert, SubmitButton } from '@/components/form';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -67,7 +78,11 @@ const VIEWS: { id: View; label: string; statuses?: ChangeStatus[]; help: string 
     help: 'Left as they are on eBay. A skipped change comes back if Salsify changes again.',
   },
   { id: 'sent', label: 'Sent', help: 'The latest updates sent to eBay.' },
-  { id: 'settings', label: 'Settings', help: 'What the nightly check compares.' },
+  {
+    id: 'settings',
+    label: 'Settings',
+    help: 'Which Salsify property feeds each listing field. Check a product with Preview before saving a change.',
+  },
 ];
 
 const money = (n: number) => `$${n.toFixed(2)}`;
@@ -160,6 +175,7 @@ export default async function ListingUpdatesPage({
   searchParams,
 }: {
   searchParams: Promise<{
+    preview?: string;
     view?: string;
     field?: string;
     page?: string;
@@ -244,7 +260,10 @@ export default async function ListingUpdatesPage({
       <p className="text-sm text-gray-500">{view.help}</p>
 
       {view.id === 'settings' && canSend ? (
-        <SettingsCard />
+        <>
+          <MappingCard />
+          <PreviewCard query={sp.preview ?? ''} />
+        </>
       ) : view.id === 'sent' ? (
         <SentLog />
       ) : (
@@ -481,55 +500,357 @@ async function SentLog() {
   );
 }
 
-async function SettingsCard() {
+const PROPS_LIST = 'salsify-properties';
+
+function PropertyInput({
+  name,
+  value,
+  placeholder,
+  className,
+}: {
+  name: keyof FieldMapping;
+  value: string;
+  placeholder?: string;
+  className?: string;
+}) {
+  return (
+    <Input
+      name={name}
+      defaultValue={value}
+      list={PROPS_LIST}
+      placeholder={placeholder}
+      aria-label={name}
+      className={cn('h-8 w-72 text-sm', className)}
+    />
+  );
+}
+
+function UnitSelect({
+  name,
+  value,
+  units,
+}: {
+  name: 'weightUnit' | 'sizeUnit';
+  value: string;
+  units: readonly (keyof typeof UNIT_LABELS)[];
+}) {
+  return (
+    <Select name={name} defaultValue={value}>
+      <SelectTrigger aria-label={name} className="h-8 w-36 text-sm">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {units.map((u) => (
+          <SelectItem key={u} value={u}>
+            in {UNIT_LABELS[u]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** "2,301 of 2,424", highlighted when many listed products have no value. */
+function Filled({
+  property,
+  coverage,
+}: {
+  property: string;
+  coverage: { listed: number; filled: Record<string, number> };
+}) {
+  if (!property) return <span className="text-gray-400">—</span>;
+  const n = coverage.filled[property] ?? 0;
+  const share = coverage.listed ? n / coverage.listed : 0;
+  return (
+    <span
+      className={cn(
+        'whitespace-nowrap',
+        share < 0.5 ? 'text-red-700' : share < 0.9 ? 'text-yellow-700' : 'text-gray-700',
+      )}
+      title="Listed products (with an eBay ID) that have a value, their own or their parent’s"
+    >
+      {n.toLocaleString('en-US')} of {coverage.listed.toLocaleString('en-US')} filled
+    </span>
+  );
+}
+
+async function MappingCard() {
   const s = await getUpdateSettings(db());
+  const [known, coverage] = await Promise.all([knownProperties(db()), mappingCoverage(db(), s)]);
+  const unknown = unknownProperties(s, known);
+  const m = s.mapping;
+  const line = (input: ReactNode, property: string, extra?: ReactNode) => (
+    <div className="flex flex-nowrap items-center gap-3">
+      {input}
+      {extra}
+      <Filled property={property} coverage={coverage} />
+    </div>
+  );
+  const row = (f: UpdateField, properties: ReactNode, ebay: ReactNode) => (
+    <Tr>
+      <Td className="w-10 align-top">
+        <input
+          type="checkbox"
+          name={`field-${f}`}
+          defaultChecked={s.fields[f]}
+          aria-label={`Compare ${FIELD_LABELS[f]}`}
+          className="mt-2 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+        />
+      </Td>
+      <Td className="pt-5 align-top font-medium whitespace-nowrap text-gray-900">
+        {FIELD_LABELS[f]}
+      </Td>
+      <Td className="align-top">{properties}</Td>
+      <Td className="max-w-72 pt-5 align-top text-gray-500">{ebay}</Td>
+    </Tr>
+  );
+  const note = (t: ReactNode) => <p className="text-xs text-gray-500">{t}</p>;
+  const sub = (t: string) => <div className="mt-2 text-xs text-gray-600">{t}</div>;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>What the nightly check compares</CardTitle>
+        <CardTitle>Field mapping</CardTitle>
         <CardDescription>
-          Title and description are built the same way as new listings from Onboarding (eBay Item
-          Title, and the description template in Onboarding settings). Price is eBay Price, only
-          when eBay: Price Ready is Yes. Photos come from Marketplace Image URLs. Country of origin
-          goes in the listing’s Country/Region of Manufacture item specific.
+          Untick a field to stop comparing it. Property names are Salsify’s and case-sensitive;
+          start typing to pick one. The count beside each is how many listed products (with an eBay
+          ID) have a value, their own or their parent’s: a low number usually means the wrong
+          property.
         </CardDescription>
       </CardHeader>
-      <CardContent>
-        <form action={saveSettings} className="space-y-5">
-          <fieldset className="space-y-2">
-            <legend className="mb-1 text-sm font-medium text-gray-900">Fields</legend>
-            {UPDATE_FIELDS.map((f) => (
-              <label key={f} className="flex items-center gap-2 text-sm text-gray-700">
-                <input
-                  type="checkbox"
-                  name={`field-${f}`}
-                  defaultChecked={s.fields[f]}
-                  className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                />
-                {FIELD_LABELS[f]}
-              </label>
-            ))}
-          </fieldset>
-          <div className="w-80">
-            <Label htmlFor="packageSource">Package weight and size from</Label>
-            <Select name="packageSource" defaultValue={s.packageSource}>
-              <SelectTrigger id="packageSource">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PACKAGE_SOURCES.map((p) => (
-                  <SelectItem key={p} value={p}>
-                    {p} Weight / Length / Width / Height
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="mt-1 text-xs text-gray-500">
-              Weight is rounded up to the next ounce and sides to whole inches.
-            </p>
+      <CardContent className="space-y-4">
+        {unknown.length ? (
+          <Alert kind="error">
+            No Salsify product has {unknown.map((u) => `“${u}”`).join(', ')}. Check the spelling.
+          </Alert>
+        ) : null}
+        <datalist id={PROPS_LIST}>
+          {known.map((k) => (
+            <option key={k} value={k} />
+          ))}
+        </datalist>
+        <form action={saveSettings} className="space-y-4">
+          <Table>
+            <thead>
+              <tr>
+                <Th>On</Th>
+                <Th>Listing field</Th>
+                <Th>Salsify property</Th>
+                <Th>On eBay</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {row(
+                'title',
+                <div className="space-y-1">
+                  {line(<PropertyInput name="title" value={m.title} />, m.title)}
+                  {note(
+                    'When it’s empty: Brand + Item Name + Part Number, as Onboarding builds it.',
+                  )}
+                </div>,
+                'Title (up to 80 characters)',
+              )}
+              {row(
+                'description',
+                <p className="py-1.5 text-gray-700">
+                  The Onboarding description template, the same one new listings use.{' '}
+                  <Link href="/onboarding/settings" className="text-blue-600 hover:underline">
+                    Edit it in Onboarding settings
+                  </Link>
+                  .
+                </p>,
+                'Description',
+              )}
+              {row(
+                'price',
+                <div>
+                  {line(<PropertyInput name="price" value={m.price} />, m.price)}
+                  {sub('Only when this is Yes (leave empty for no check):')}
+                  {line(
+                    <PropertyInput
+                      name="priceReady"
+                      value={m.priceReady}
+                      placeholder="(no check)"
+                    />,
+                    m.priceReady,
+                  )}
+                </div>,
+                'Price; a variation listing’s by each variation’s SKU',
+              )}
+              {row(
+                'package',
+                <div>
+                  {(
+                    [
+                      ['weight', 'Weight'],
+                      ['length', 'Length'],
+                      ['width', 'Width'],
+                      ['height', 'Height'],
+                    ] as const
+                  ).map(([k, label], i) => (
+                    <div key={k}>
+                      {i ? sub(label) : <div className="text-xs text-gray-600">{label}</div>}
+                      {line(
+                        <PropertyInput name={k} value={m[k]} />,
+                        m[k],
+                        k === 'weight' ? (
+                          <UnitSelect name="weightUnit" value={m.weightUnit} units={WEIGHT_UNITS} />
+                        ) : k === 'length' ? (
+                          <UnitSelect name="sizeUnit" value={m.sizeUnit} units={SIZE_UNITS} />
+                        ) : (
+                          <span className="w-36 text-xs text-gray-400">same unit</span>
+                        ),
+                      )}
+                    </div>
+                  ))}
+                </div>,
+                'Package weight and size (height is eBay’s depth), rounded up to the next ounce and whole inch. Sent only when all four have a value.',
+              )}
+              {row(
+                'country',
+                <div>
+                  {line(<PropertyInput name="country" value={m.country} />, m.country)}
+                  {sub('Into this eBay item specific:')}
+                  <Input
+                    name="countrySpecific"
+                    defaultValue={m.countrySpecific}
+                    aria-label="Country item specific"
+                    className="h-8 w-72 text-sm"
+                  />
+                </div>,
+                'The item specific above, or Country of Origin if the listing already uses that',
+              )}
+              {row(
+                'images',
+                <div className="space-y-1">
+                  {line(<PropertyInput name="images" value={m.images} />, m.images)}
+                  {note('A list of photo URLs; eBay takes the first 24.')}
+                </div>,
+                'Photos, in this order (replaces all of the listing’s photos)',
+              )}
+            </tbody>
+          </Table>
+          <div className="flex items-center gap-3">
+            <SubmitButton pending="Saving…">Save mapping</SubmitButton>
+            <span className="text-xs text-gray-500">
+              The next check uses it, and re-checks changes already waiting.
+            </span>
           </div>
-          <SubmitButton pending="Saving…">Save</SubmitButton>
         </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** A Salsify value as people read it: text, lists joined, localized values in English. */
+function rawText(v: unknown): string {
+  if (v === null || v === undefined || v === '') return '';
+  if (Array.isArray(v)) return v.map(rawText).filter(Boolean).join(', ');
+  if (typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return rawText(o['en-US'] ?? Object.values(o)[0]);
+  }
+  return String(v);
+}
+
+async function PreviewCard({ query }: { query: string }) {
+  const settings: UpdateSettings = await getUpdateSettings(db());
+  const p = query ? await previewMapping(db(), query, settings) : null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Preview</CardTitle>
+        <CardDescription>
+          See what the saved mapping makes of one product: the Salsify values it reads and what
+          would be sent to eBay.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <form action={UPDATES_PATH} className="flex flex-wrap items-center gap-2">
+          <input type="hidden" name="view" value="settings" />
+          <Input
+            name="preview"
+            defaultValue={query}
+            placeholder="Part Number or eBay item ID"
+            aria-label="Part Number or eBay item ID"
+            className="w-72"
+          />
+          <Button type="submit" variant="outline">
+            Preview
+          </Button>
+        </form>
+        {query && !p ? (
+          <Alert kind="error">
+            No Salsify product has Part Number or eBay ID “{query}”. Products come from the nightly
+            Salsify sync.
+          </Alert>
+        ) : null}
+        {p ? (
+          <>
+            <p className="text-sm text-gray-600">
+              {p.partNumber ?? p.salsifyId}
+              {p.ebayId ? (
+                <>
+                  {' · '}
+                  <a
+                    href={`https://www.ebay.com/itm/${p.ebayId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-blue-600 hover:underline"
+                  >
+                    eBay {p.ebayId}
+                  </a>
+                </>
+              ) : (
+                ' · not on eBay'
+              )}
+            </p>
+            <Table>
+              <thead>
+                <tr>
+                  <Th>Field</Th>
+                  <Th>Salsify</Th>
+                  <Th>Sent to eBay</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {p.rows.map((r) => (
+                  <Tr key={r.field}>
+                    <Td className="align-top font-medium whitespace-nowrap text-gray-900">
+                      {FIELD_LABELS[r.field]}
+                      {!settings.fields[r.field] ? (
+                        <div className="text-xs font-normal text-gray-500">Not compared</div>
+                      ) : null}
+                    </Td>
+                    <Td className="max-w-md align-top">
+                      {r.sources.length ? (
+                        <ul className="space-y-1">
+                          {r.sources.map((s) => (
+                            <li key={s.property}>
+                              <span className="text-xs text-gray-500">{s.property}</span>
+                              <div className="line-clamp-3 break-words text-gray-800">
+                                {rawText(s.value) || <span className="text-gray-400">Empty</span>}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <span className="text-gray-500">Template</span>
+                      )}
+                    </Td>
+                    <Td className="max-w-md align-top">
+                      {r.value === null ? (
+                        <span className="text-gray-400">Nothing</span>
+                      ) : (
+                        <Value field={r.field} value={r.value} />
+                      )}
+                      {r.note ? <div className="mt-1 text-xs text-gray-500">{r.note}</div> : null}
+                    </Td>
+                  </Tr>
+                ))}
+              </tbody>
+            </Table>
+          </>
+        ) : null}
       </CardContent>
     </Card>
   );

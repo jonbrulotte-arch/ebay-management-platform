@@ -741,22 +741,28 @@ checks job, so the watch fills in as that job reads listings. Permission `compet
 
 **Listings → Updates** keeps live listings in step with Salsify. Every night at 4:10 AM (after the
 Salsify sync), the **Listing updates check** reads every active listing from eBay and compares it
-with its Salsify product (matched by Part Number = SKU, else by eBay ID):
+with its Salsify product (matched by Part Number = SKU, else by eBay ID). The default mapping:
 
-| Field             | From Salsify                                                           | Compared with eBay                                                                              |
-| ----------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Title             | eBay Item Title (or Brand + Item Name + Part Number, as in Onboarding) | exact text                                                                                      |
-| Description       | the Onboarding description template                                    | its words (markup ignored)                                                                      |
-| Price             | eBay Price, only when eBay: Price Ready is Yes                         | to the cent; variations per SKU                                                                 |
-| Package           | Shipping Weight (Pounds) / Length / Width / Height (Inches)            | weight rounded up to the ounce, sides to whole inches                                           |
-| Country of origin | Country of Origin                                                      | the Country/Region of Manufacture (or Country of Origin) item specific                          |
-| Photos            | Marketplace Image URLs                                                 | eBay re-hosts photos, so the first check compares the count, then whether Salsify's set changed |
+| Field             | From Salsify                                                               | Compared with eBay                                                                              |
+| ----------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Title             | eBay Item Title (empty: Brand + Item Name + Part Number, as in Onboarding) | exact text                                                                                      |
+| Description       | the Onboarding description template                                        | its words (markup ignored)                                                                      |
+| Price             | eBay Price, only when eBay: Price Ready is Yes                             | to the cent; variations per SKU                                                                 |
+| Package           | Shipping Weight (Pounds) / Length / Width / Height (Inches)                | weight rounded up to the ounce, sides to whole inches                                           |
+| Country of origin | Country of Origin                                                          | the Country/Region of Manufacture (or Country of Origin) item specific                          |
+| Photos            | Marketplace Image URLs                                                     | eBay re-hosts photos, so the first check compares the count, then whether Salsify's set changed |
+
+**Updates → Settings** shows and changes this mapping: the Salsify property for each field (with
+suggestions from Salsify's property names), the weight and size units, the price-ready property
+(or none), and the country item specific. Beside each property is how many listed products have a
+value, so a wrong property stands out, and a misspelt one is refused when saving. **Preview** takes
+a Part Number or eBay item ID and shows the Salsify values read and exactly what would be sent. The
+description isn't mapped here: it is the Onboarding description template (Onboarding → Settings).
 
 Nothing changes on eBay until someone with `listings.update` (Managers) ticks the changes and
 clicks **Send to eBay**; the worker sends them within a minute, one revision per listing. eBay's
 refusals show under **Refused** with eBay's reason (and a warning alert); **Skip** leaves a change
-as it is until Salsify changes again. **Sent** is the history, with who sent what. **Settings**
-turns fields on or off and switches the package to the Calculated Shipping properties.
+as it is until Salsify changes again. **Sent** is the history, with who sent what.
 **Check now** runs the comparison without waiting for the night. Variation listings get price
 updates only; their other content is shared by the family. Viewers can see the lists but not send.
 

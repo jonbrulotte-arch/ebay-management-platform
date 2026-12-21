@@ -4,11 +4,14 @@ import { audit } from '@emp/auth';
 import { requestJobRun } from '@emp/ops';
 import {
   getUpdateSettings,
+  knownProperties,
+  MAPPING_PROPERTIES,
   normalizeUpdateSettings,
-  PACKAGE_SOURCES,
+  OPTIONAL_PROPERTIES,
   queueChanges,
   saveUpdateSettings,
   setSkipped,
+  unknownProperties,
   UPDATE_FIELDS,
   UPDATES_PATH,
 } from '@emp/updates';
@@ -85,22 +88,31 @@ export async function checkNow() {
 export async function saveSettings(form: FormData) {
   await run(`${UPDATES_PATH}?view=settings`, async () => {
     const user = await assertPermission('listings.update');
-    const source = String(form.get('packageSource') ?? '');
-    if (!PACKAGE_SOURCES.includes(source as (typeof PACKAGE_SOURCES)[number]))
-      throw new Error('Choose where the package comes from.');
+    const str = (k: string) => String(form.get(k) ?? '').trim();
+    const missing = MAPPING_PROPERTIES.filter((k) => !OPTIONAL_PROPERTIES.includes(k) && !str(k));
+    if (missing.length) throw new Error(`Choose a Salsify property for: ${missing.join(', ')}.`);
+    if (!str('countrySpecific')) throw new Error('Enter the item specific for country of origin.');
+    const next = normalizeUpdateSettings({
+      fields: Object.fromEntries(UPDATE_FIELDS.map((f) => [f, form.get(`field-${f}`) === 'on'])),
+      mapping: {
+        ...Object.fromEntries(MAPPING_PROPERTIES.map((k) => [k, str(k)])),
+        weightUnit: str('weightUnit'),
+        sizeUnit: str('sizeUnit'),
+        countrySpecific: str('countrySpecific'),
+      },
+    });
+    const unknown = unknownProperties(next, await knownProperties(db()));
+    if (unknown.length)
+      throw new Error(
+        `No Salsify product has ${unknown.map((u) => `“${u}”`).join(', ')}. Check the spelling (names are case-sensitive).`,
+      );
     const before = await getUpdateSettings(db());
-    const saved = await saveUpdateSettings(
-      db(),
-      normalizeUpdateSettings({
-        fields: Object.fromEntries(UPDATE_FIELDS.map((f) => [f, form.get(`field-${f}`) === 'on'])),
-        packageSource: source,
-      }),
-    );
+    const saved = await saveUpdateSettings(db(), next);
     await audit(db(), {
       userId: user.id,
       action: 'listings.update-settings',
       details: { before, after: saved },
     });
-    return 'Saved. The next check uses these settings.';
+    return 'Saved the mapping. The next check uses it.';
   });
 }

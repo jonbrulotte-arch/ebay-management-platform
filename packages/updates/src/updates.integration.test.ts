@@ -15,12 +15,16 @@ import { freshTestDatabase } from '@emp/db/testing';
 import { TradingApiError, type ContentRevision, type ListingContent } from '@emp/ebay';
 import {
   changeCounts,
+  knownProperties,
   listChanges,
+  mappingCoverage,
+  previewMapping,
   queueChanges,
   refreshContentChanges,
   saveUpdateSettings,
   sendQueuedChanges,
   setSkipped,
+  unknownProperties,
   type UpdatesDeps,
 } from './store';
 import { normalizeUpdateSettings } from './compare';
@@ -252,5 +256,47 @@ describe.skipIf(!base)('listing updates (integration)', () => {
     await refreshContentChanges(deps());
     const after = await listChanges(db, { statuses: ['pending', 'skipped', 'failed'] });
     expect(after.rows.filter((x) => x.field === 'description')).toHaveLength(0);
+  });
+
+  it('lists properties, counts how many listed products fill each, and previews one', async () => {
+    await db.insert(salsifyProduct).values([
+      { salsifyId: 'PARENT', raw: { 'salsify:id': 'PARENT', 'Country of Origin': 'Vietnam' } },
+      {
+        salsifyId: 'KID',
+        raw: {
+          'salsify:id': 'KID',
+          'salsify:parent_id': 'PARENT',
+          'Part Number': 'KID-1',
+          'eBay ID': '555',
+          'eBay Price': '7.00',
+          'eBay: Price Ready': 'No',
+        },
+      },
+    ]);
+    const known = await knownProperties(db);
+    expect(known).toContain('Shipping Weight (Pounds)');
+    expect(known).not.toContain('salsify:id');
+    const settings = normalizeUpdateSettings({});
+    expect(unknownProperties(settings, known)).toEqual([]);
+    expect(
+      unknownProperties(normalizeUpdateSettings({ mapping: { weight: 'Wieght' } }), known),
+    ).toEqual(['Wieght']);
+
+    const cov = await mappingCoverage(db, settings);
+    expect(cov.listed).toBe(1); // only KID has an eBay ID
+    expect(cov.filled['Country of Origin']).toBe(1); // inherited from its parent
+    expect(cov.filled['Shipping Weight (Pounds)']).toBe(0);
+
+    const p = await previewMapping(db, 'kid-1', settings);
+    expect(p).toMatchObject({ salsifyId: 'KID', partNumber: 'KID-1', ebayId: '555' });
+    const row = (f: string) => p!.rows.find((r) => r.field === f)!;
+    expect(row('country').value).toEqual({
+      name: 'Country/Region of Manufacture',
+      value: 'Vietnam',
+    });
+    expect(row('price').value).toBeNull();
+    expect(row('price').note).toBe('Not sent: eBay: Price Ready is not Yes');
+    expect(row('package').note).toBe('Not sent: a value is missing');
+    expect(await previewMapping(db, 'nothing', settings)).toBeNull();
   });
 });

@@ -27,7 +27,10 @@ import {
   compareVariationPrices,
   FIELD_LABELS,
   hashOf,
+  MAPPING_PROPERTIES,
+  mapContent,
   normalizeUpdateSettings,
+  UNIT_LABELS,
   UPDATE_FIELDS,
   type CountryValue,
   type DescriptionValue,
@@ -507,3 +510,160 @@ function logValue(c: ChangeRow): unknown {
 }
 
 export const fieldLabel = (f: string) => FIELD_LABELS[f as UpdateField] ?? f;
+
+// ---------------------------------------------------------------------------------------------
+// Mapping: checking it
+
+/** Every property name on the cached Salsify products, for the mapping form. */
+export async function knownProperties(db: Db): Promise<string[]> {
+  const rows = await db.execute<{ k: string }>(
+    sql`select distinct jsonb_object_keys(${salsifyProduct.raw}) as k from ${salsifyProduct} order by 1`,
+  );
+  return [...rows].map((r) => r.k).filter((k) => !k.startsWith('salsify:'));
+}
+
+export interface PropertyCoverage {
+  /** Products with an eBay ID (live or once listed). */
+  listed: number;
+  /** Property → how many of them have a value (their own, or their parent's). */
+  filled: Record<string, number>;
+}
+
+/** How many listed products have a value for each mapped property. */
+export async function mappingCoverage(db: Db, s: UpdateSettings): Promise<PropertyCoverage> {
+  const props = [
+    ...new Set(MAPPING_PROPERTIES.map((k) => s.mapping[k]).filter((p): p is string => !!p)),
+  ];
+  const filled = (p: string) =>
+    sql`count(*) filter (where coalesce(nullif(nullif(c.raw->>${p}, ''), '[]'), nullif(nullif(par.raw->>${p}, ''), '[]')) is not null)::int`;
+  const [row] = await db.execute<Record<string, number>>(sql`
+    select count(*)::int as listed
+      ${sql.join(
+        props.map((p, i) => sql`, ${filled(p)} as ${sql.identifier(`p${i}`)}`),
+        sql``,
+      )}
+    from ${salsifyProduct} c
+    left join ${salsifyProduct} par on par.salsify_id = c.raw->>${OF.parentId}
+    where coalesce(trim(c.raw->>${F.ebayId}), '') <> ''`);
+  return {
+    listed: Number(row?.listed ?? 0),
+    filled: Object.fromEntries(props.map((p, i) => [p, Number(row?.[`p${i}`] ?? 0)])),
+  };
+}
+
+/** Mapped properties that no Salsify product has (probably misspelt). */
+export function unknownProperties(s: UpdateSettings, known: string[]): string[] {
+  if (!known.length) return [];
+  const have = new Set(known);
+  return [
+    ...new Set(
+      MAPPING_PROPERTIES.map((k) => s.mapping[k]).filter((p): p is string => !!p && !have.has(p)),
+    ),
+  ];
+}
+
+export interface PreviewRow {
+  field: UpdateField;
+  /** The Salsify properties read, with their values on this product. */
+  sources: { property: string; value: unknown }[];
+  /** What would be sent to eBay, or null if nothing would. */
+  value: unknown;
+  note: string | null;
+}
+
+export interface MappingPreview {
+  salsifyId: string;
+  partNumber: string | null;
+  ebayId: string | null;
+  rows: PreviewRow[];
+}
+
+/** What the mapping makes of one product, found by Part Number, eBay ID or Salsify ID. */
+export async function previewMapping(
+  db: Db,
+  query: string,
+  settings: UpdateSettings,
+): Promise<MappingPreview | null> {
+  const q = query.trim();
+  if (!q) return null;
+  const [hit] = await db
+    .select({ id: salsifyProduct.salsifyId })
+    .from(salsifyProduct)
+    .where(
+      sql`${salsifyProduct.salsifyId} = ${q}
+        or upper(trim(${salsifyProduct.raw}->>${F.partNumber})) = ${q.toUpperCase()}
+        or trim(${salsifyProduct.raw}->>${F.ebayId}) = ${q}`,
+    )
+    .limit(1);
+  if (!hit) return null;
+  const raws = await loadRaw(db, [hit.id]);
+  const own = raws.get(hit.id)!;
+  const raw = withInheritance(own, (pid) => raws.get(pid));
+  const onboarding = await getOnboardingSettings(db);
+  const related = await relatedListings(db, list(raw, OF.relatedItems));
+  const c = mapContent(raw, settings, { settings: onboarding, related });
+  const m = settings.mapping;
+  const src = (...props: string[]) =>
+    props.filter(Boolean).map((p) => ({ property: p, value: raw[p] ?? null }));
+  const problem = (f: string) => c.problems.find((p) => p.field === f)?.message ?? null;
+  const rows: PreviewRow[] = [
+    {
+      field: 'title',
+      sources: src(m.title),
+      value: c.title,
+      note:
+        problem('title') ??
+        (c.title && !text(raw, m.title)
+          ? `${m.title} is empty: built from Brand, Item Name and Part Number`
+          : null),
+    },
+    {
+      field: 'description',
+      sources: [],
+      value: c.description ? { text: c.description.text } : null,
+      note: problem('description') ?? 'Built with the Onboarding description template',
+    },
+    {
+      field: 'price',
+      sources: src(m.price, m.priceReady),
+      value: c.price === null ? null : { prices: { '': c.price }, variation: false },
+      note:
+        c.price === null
+          ? m.priceReady && text(raw, m.price)
+            ? `Not sent: ${m.priceReady} is not Yes`
+            : `No ${m.price}`
+          : null,
+    },
+    {
+      field: 'package',
+      sources: src(m.weight, m.length, m.width, m.height),
+      value: c.package,
+      note: c.package
+        ? `Read as ${UNIT_LABELS[m.weightUnit]} and ${UNIT_LABELS[m.sizeUnit]}`
+        : 'Not sent: a value is missing',
+    },
+    {
+      field: 'country',
+      sources: src(m.country),
+      value: c.country ? { name: m.countrySpecific, value: c.country } : null,
+      note: c.country
+        ? `Item specific: ${m.countrySpecific} (or the one the listing already uses)`
+        : null,
+    },
+    {
+      field: 'images',
+      sources: src(m.images),
+      value: c.images.length ? { urls: c.images } : null,
+      note:
+        c.images.length && !list(raw, m.images).length
+          ? `${m.images} is empty: using the website images`
+          : null,
+    },
+  ];
+  return {
+    salsifyId: hit.id,
+    partNumber: text(own, F.partNumber),
+    ebayId: text(raw, F.ebayId),
+    rows,
+  };
+}

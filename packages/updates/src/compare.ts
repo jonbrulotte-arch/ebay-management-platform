@@ -2,10 +2,13 @@ import { createHash } from 'node:crypto';
 import { EBAY_LIMITS, type ListingContent, type PackageDetails } from '@emp/ebay';
 import {
   canonicalJson,
+  list,
   mapSingle,
+  OF,
   picturesFor,
   text,
   type MapContext,
+  type Problem,
   type Raw,
 } from '@emp/onboarding';
 import { F } from '@emp/salsify';
@@ -30,15 +33,76 @@ export const FIELD_LABELS: Record<UpdateField, string> = {
   images: 'Photos',
 };
 
-/** Where the package weight and size come from in Salsify. */
-export const PACKAGE_SOURCES = ['Shipping', 'Calculated Shipping'] as const;
-export type PackageSource = (typeof PACKAGE_SOURCES)[number];
+export const WEIGHT_UNITS = ['lb', 'oz', 'kg', 'g'] as const;
+export type WeightUnit = (typeof WEIGHT_UNITS)[number];
+export const SIZE_UNITS = ['in', 'cm'] as const;
+export type SizeUnit = (typeof SIZE_UNITS)[number];
+export const UNIT_LABELS: Record<WeightUnit | SizeUnit, string> = {
+  lb: 'pounds',
+  oz: 'ounces',
+  kg: 'kilograms',
+  g: 'grams',
+  in: 'inches',
+  cm: 'centimetres',
+};
+const OUNCES: Record<WeightUnit, number> = { lb: 16, oz: 1, kg: 35.27396195, g: 0.03527396195 };
+const INCHES: Record<SizeUnit, number> = { in: 1, cm: 1 / 2.54 };
+
+/** Which Salsify property feeds each listing field. Names are Salsify's, case-sensitive. */
+export interface FieldMapping {
+  /** Empty in Salsify: Brand + Item Name + Part Number, as Onboarding builds it. */
+  title: string;
+  price: string;
+  /** Only change the price when this property is Yes; empty for no check. */
+  priceReady: string;
+  weight: string;
+  weightUnit: WeightUnit;
+  length: string;
+  width: string;
+  height: string;
+  sizeUnit: SizeUnit;
+  country: string;
+  /** The item specific a listing gets when it has none for country yet. */
+  countrySpecific: string;
+  /** A list of photo URLs. */
+  images: string;
+}
+
+export const DEFAULT_MAPPING: FieldMapping = {
+  title: F.ebayItemTitle,
+  price: F.ebayPrice,
+  priceReady: F.ebayPriceReady,
+  weight: 'Shipping Weight (Pounds)',
+  weightUnit: 'lb',
+  length: 'Shipping Length (Inches)',
+  width: 'Shipping Width (Inches)',
+  height: 'Shipping Height (Inches)',
+  sizeUnit: 'in',
+  country: OF.countryOfOrigin,
+  countrySpecific: 'Country/Region of Manufacture',
+  images: OF.marketplaceImages,
+};
+
+/** The mapping's property settings (not units), for forms and checks. */
+export const MAPPING_PROPERTIES = [
+  'title',
+  'price',
+  'priceReady',
+  'weight',
+  'length',
+  'width',
+  'height',
+  'country',
+  'images',
+] as const satisfies readonly (keyof FieldMapping)[];
+export type MappingProperty = (typeof MAPPING_PROPERTIES)[number];
+/** May be left empty. */
+export const OPTIONAL_PROPERTIES: MappingProperty[] = ['priceReady'];
 
 export interface UpdateSettings {
   /** Fields the nightly check compares; a field turned off is never proposed. */
   fields: Record<UpdateField, boolean>;
-  /** "Shipping" reads Shipping Weight (Pounds), Shipping Length (Inches)… */
-  packageSource: PackageSource;
+  mapping: FieldMapping;
 }
 
 export const DEFAULT_UPDATE_SETTINGS: UpdateSettings = {
@@ -50,21 +114,55 @@ export const DEFAULT_UPDATE_SETTINGS: UpdateSettings = {
     country: true,
     images: true,
   },
-  packageSource: 'Shipping',
+  mapping: DEFAULT_MAPPING,
 };
 
 export function normalizeUpdateSettings(raw: unknown): UpdateSettings {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<UpdateSettings>;
-  const f = (r.fields && typeof r.fields === 'object' ? r.fields : {}) as Partial<
-    Record<UpdateField, unknown>
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const f = (r.fields && typeof r.fields === 'object' ? r.fields : {}) as Record<string, unknown>;
+  const m = (r.mapping && typeof r.mapping === 'object' ? r.mapping : {}) as Record<
+    string,
+    unknown
   >;
+  // Settings saved before the mapping existed chose "Calculated Shipping" properties this way.
+  const legacy = r.packageSource === 'Calculated Shipping' ? 'Calculated Shipping' : null;
+  const base: FieldMapping = legacy
+    ? {
+        ...DEFAULT_MAPPING,
+        weight: `${legacy} Weight (Pounds)`,
+        length: `${legacy} Length (Inches)`,
+        width: `${legacy} Width (Inches)`,
+        height: `${legacy} Height (Inches)`,
+      }
+    : DEFAULT_MAPPING;
+  const prop = (k: keyof FieldMapping) => {
+    const v = m[k];
+    if (typeof v !== 'string') return base[k] as string;
+    const t = v.trim();
+    return t || (OPTIONAL_PROPERTIES.includes(k as MappingProperty) ? '' : (base[k] as string));
+  };
   return {
     fields: Object.fromEntries(
       UPDATE_FIELDS.map((k) => [k, typeof f[k] === 'boolean' ? f[k] : true]),
     ) as Record<UpdateField, boolean>,
-    packageSource: PACKAGE_SOURCES.includes(r.packageSource as PackageSource)
-      ? (r.packageSource as PackageSource)
-      : DEFAULT_UPDATE_SETTINGS.packageSource,
+    mapping: {
+      title: prop('title'),
+      price: prop('price'),
+      priceReady: prop('priceReady'),
+      weight: prop('weight'),
+      weightUnit: WEIGHT_UNITS.includes(m.weightUnit as WeightUnit)
+        ? (m.weightUnit as WeightUnit)
+        : base.weightUnit,
+      length: prop('length'),
+      width: prop('width'),
+      height: prop('height'),
+      sizeUnit: SIZE_UNITS.includes(m.sizeUnit as SizeUnit)
+        ? (m.sizeUnit as SizeUnit)
+        : base.sizeUnit,
+      country: prop('country'),
+      countrySpecific: prop('countrySpecific'),
+      images: prop('images'),
+    },
   };
 }
 
@@ -122,31 +220,55 @@ export function htmlText(html: string): string {
 const sameText = (a: string, b: string) =>
   a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 const cents = (n: number) => Math.round(n * 100);
+const isYes = (v: string | null) => ['yes', 'true', 'y', '1'].includes((v ?? '').toLowerCase());
 
-/** Salsify's eBay Price, when eBay: Price Ready is Yes; otherwise null (not ready to change). */
-export function salsifyPrice(raw: Raw): number | null {
-  if ((text(raw, F.ebayPriceReady) ?? '').toLowerCase() !== 'yes') return null;
-  const n = Number(text(raw, F.ebayPrice));
+/** The mapped price, when the price-ready property is Yes (or not used); otherwise null. */
+export function salsifyPrice(raw: Raw, m: FieldMapping = DEFAULT_MAPPING): number | null {
+  if (m.priceReady && !isYes(text(raw, m.priceReady))) return null;
+  const n = Number((text(raw, m.price) ?? '').replace(/[$,\s]/g, ''));
   return n > 0 ? Math.round(n * 100) / 100 : null;
 }
 
 /**
- * The package from Salsify as eBay stores it: weight rounded up to the next ounce, sides rounded
- * up to whole inches (so postage is never under-estimated). Null if any value is missing.
+ * The mapped package as eBay stores it: weight rounded up to the next ounce, sides rounded up to
+ * whole inches (so postage is never under-estimated). Null if any value is missing.
  */
-export function salsifyPackage(raw: Raw, source: PackageSource): PackageDetails | null {
+export function salsifyPackage(raw: Raw, m: FieldMapping = DEFAULT_MAPPING): PackageDetails | null {
   const n = (name: string) => {
-    const v = Number(text(raw, `${source} ${name}`));
+    const v = Number(text(raw, name));
     return v > 0 ? v : null;
   };
-  const w = n('Weight (Pounds)');
-  const l = n('Length (Inches)');
-  const wd = n('Width (Inches)');
-  const h = n('Height (Inches)');
+  const w = n(m.weight);
+  const l = n(m.length);
+  const wd = n(m.width);
+  const h = n(m.height);
   if (w === null || l === null || wd === null || h === null) return null;
   const up = (x: number) => Math.ceil(x - 1e-9);
-  const oz = up(w * 16);
-  return { lbs: Math.floor(oz / 16), oz: oz % 16, length: up(l), width: up(wd), depth: up(h) };
+  const oz = up(w * OUNCES[m.weightUnit]);
+  const inch = (x: number) => up(x * INCHES[m.sizeUnit]);
+  return {
+    lbs: Math.floor(oz / 16),
+    oz: oz % 16,
+    length: inch(l),
+    width: inch(wd),
+    depth: inch(h),
+  };
+}
+
+/** The mapped photos: https, no repeats, at most eBay's limit. */
+export function salsifyImages(raw: Raw, m: FieldMapping = DEFAULT_MAPPING): string[] {
+  // The default keeps Onboarding's fallback to the website images.
+  const urls =
+    m.images === DEFAULT_MAPPING.images
+      ? picturesFor(raw)
+      : [
+          ...new Set(
+            list(raw, m.images)
+              .filter((u) => /^https?:\/\//i.test(u))
+              .map((u) => u.replace(/^http:\/\//i, 'https://')),
+          ),
+        ];
+  return urls.slice(0, EBAY_LIMITS.pictures);
 }
 
 const samePackage = (a: PackageDetails | null, b: PackageDetails) =>
@@ -162,12 +284,49 @@ export function packageLabel(p: PackageDetails | null | undefined): string {
 }
 
 /** Which country specific the listing uses, and its value. */
-export function listingCountry(specifics: Record<string, string[]>): CountryValue | null {
-  for (const name of COUNTRY_SPECIFICS) {
+export function listingCountry(
+  specifics: Record<string, string[]>,
+  preferred?: string,
+): CountryValue | null {
+  const names = [...new Set([...(preferred ? [preferred] : []), ...COUNTRY_SPECIFICS])];
+  for (const name of names) {
     const value = specifics[name]?.[0];
     if (value) return { name, value };
   }
   return null;
+}
+
+/** What Salsify says each field should be on eBay; null where Salsify has nothing usable. */
+export interface MappedContent {
+  title: string | null;
+  description: DescriptionValue | null;
+  price: number | null;
+  package: PackageDetails | null;
+  country: string | null;
+  images: string[];
+  /** Onboarding's problems with the title or description (e.g. a template error). */
+  problems: Problem[];
+}
+
+/** Map one Salsify product (merged with its parents) to listing content. */
+export function mapContent(raw: Raw, settings: UpdateSettings, map: MapContext): MappedContent {
+  const m = settings.mapping;
+  const mapped = mapSingle(raw, map);
+  const problems = mapped.problems.filter(
+    (p) => p.severity === 'error' && (p.field === 'title' || p.field === 'description'),
+  );
+  const bad = (field: string) => problems.some((p) => p.field === field);
+  const html = mapped.draft.descriptionHtml;
+  return {
+    // The mapped property, else what Onboarding would title the listing.
+    title: text(raw, m.title)?.trim() || (bad('title') ? null : mapped.draft.title || null),
+    description: html && !bad('description') ? { html, text: htmlText(html) } : null,
+    price: salsifyPrice(raw, m),
+    package: salsifyPackage(raw, m),
+    country: text(raw, m.country)?.trim() || null,
+    images: salsifyImages(raw, m),
+    problems,
+  };
 }
 
 export interface CompareContext {
@@ -190,27 +349,27 @@ export interface CompareResult {
  */
 export function compareSingle(live: ListingContent, raw: Raw, ctx: CompareContext): CompareResult {
   const on = ctx.settings.fields;
+  const m = ctx.settings.mapping;
+  const want = mapContent(raw, ctx.settings, ctx.map);
   const diffs: Diff[] = [];
-  const mapped = mapSingle(raw, ctx.map);
-  const bad = (field: string) =>
-    mapped.problems.some((p) => p.severity === 'error' && p.field === field);
-  const d = mapped.draft;
 
-  if (on.title && d.title && !bad('title') && !sameText(d.title, live.title))
-    diffs.push({ field: 'title', current: live.title, proposed: d.title });
+  if (on.title && want.title && !sameText(want.title, live.title))
+    diffs.push({ field: 'title', current: live.title, proposed: want.title });
 
-  if (on.description && d.descriptionHtml && !bad('description')) {
-    const want = htmlText(d.descriptionHtml);
+  if (on.description && want.description) {
     const have = htmlText(live.descriptionHtml);
-    if (want !== have)
+    if (want.description.text !== have)
       diffs.push({
         field: 'description',
         current: { text: have.slice(0, 1500) },
-        proposed: { html: d.descriptionHtml, text: want.slice(0, 1500) } satisfies DescriptionValue,
+        proposed: {
+          html: want.description.html,
+          text: want.description.text.slice(0, 1500),
+        } satisfies DescriptionValue,
       });
   }
 
-  const price = salsifyPrice(raw);
+  const price = want.price;
   if (on.price && price !== null && (live.price === null || cents(live.price) !== cents(price))) {
     const key = live.sku ?? '';
     diffs.push({
@@ -220,26 +379,24 @@ export function compareSingle(live: ListingContent, raw: Raw, ctx: CompareContex
     });
   }
 
-  const pkg = salsifyPackage(raw, ctx.settings.packageSource);
-  if (on.package && pkg && !samePackage(live.package, pkg))
-    diffs.push({ field: 'package', current: live.package, proposed: pkg });
+  if (on.package && want.package && !samePackage(live.package, want.package))
+    diffs.push({ field: 'package', current: live.package, proposed: want.package });
 
-  const country = text(raw, 'Country of Origin');
-  if (on.country && country) {
-    const have = listingCountry(live.specifics);
-    if (!have || have.value.trim().toLowerCase() !== country.trim().toLowerCase())
+  if (on.country && want.country) {
+    const have = listingCountry(live.specifics, m.countrySpecific);
+    if (!have || have.value.trim().toLowerCase() !== want.country.toLowerCase())
       diffs.push({
         field: 'country',
         current: have,
         proposed: {
-          name: have?.name ?? COUNTRY_SPECIFICS[0],
-          value: country.trim(),
+          name: have?.name ?? m.countrySpecific,
+          value: want.country,
         } satisfies CountryValue,
       });
   }
 
   let imagesInStep: string | undefined;
-  const urls = picturesFor(raw).slice(0, EBAY_LIMITS.pictures);
+  const urls = want.images;
   if (on.images && urls.length) {
     // eBay keeps its own copies of photos, so its URLs never match Salsify's. Compare with the
     // Salsify photos last known to be on the listing; the first time, by count.
@@ -270,7 +427,7 @@ export function compareVariationPrices(
   const proposed: Record<string, number> = {};
   for (const v of live.variations) {
     const raw = bySku(v.sku);
-    const price = raw ? salsifyPrice(raw) : null;
+    const price = raw ? salsifyPrice(raw, settings.mapping) : null;
     if (price === null) continue;
     if (v.price === null || cents(v.price) !== cents(price)) {
       if (v.price !== null) current[v.sku] = v.price;

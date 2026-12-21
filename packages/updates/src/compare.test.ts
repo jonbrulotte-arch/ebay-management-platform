@@ -4,11 +4,13 @@ import { DEFAULT_ONBOARDING_SETTINGS } from '@emp/onboarding';
 import {
   compareSingle,
   compareVariationPrices,
+  DEFAULT_MAPPING,
   DEFAULT_UPDATE_SETTINGS,
   hashOf,
   htmlText,
   normalizeUpdateSettings,
   packageLabel,
+  salsifyImages,
   salsifyPackage,
   salsifyPrice,
 } from './compare';
@@ -82,27 +84,64 @@ describe('helpers', () => {
     expect(salsifyPrice(raw({ 'eBay Price': '' }))).toBeNull();
   });
   it('rounds the package up to ounces and whole inches', () => {
-    expect(salsifyPackage(raw(), 'Shipping')).toEqual({
+    expect(salsifyPackage(raw(), DEFAULT_MAPPING)).toEqual({
       lbs: 0,
       oz: 5,
       length: 9,
       width: 7,
       depth: 2,
     });
-    expect(salsifyPackage(raw({ 'Shipping Weight (Pounds)': '2.0' }), 'Shipping')).toMatchObject({
+    expect(
+      salsifyPackage(raw({ 'Shipping Weight (Pounds)': '2.0' }), DEFAULT_MAPPING),
+    ).toMatchObject({
       lbs: 2,
       oz: 0,
     });
-    expect(salsifyPackage(raw(), 'Calculated Shipping')).toBeNull();
+    expect(
+      salsifyPackage(raw(), { ...DEFAULT_MAPPING, weight: 'Calculated Shipping Weight (Pounds)' }),
+    ).toBeNull();
     expect(packageLabel({ lbs: 1, oz: 2, length: 9, width: 7, depth: 2 })).toBe(
       '9 × 7 × 2 in, 1 lb 2 oz',
     );
   });
-  it('fills in settings', () => {
-    expect(normalizeUpdateSettings({ fields: { price: false }, packageSource: 'Nope' })).toEqual({
-      fields: { ...DEFAULT_UPDATE_SETTINGS.fields, price: false },
-      packageSource: 'Shipping',
+  it('fills in settings, and reads the old package choice', () => {
+    const n = normalizeUpdateSettings({
+      fields: { price: false },
+      mapping: { title: '  ', priceReady: '', weightUnit: 'stone' },
     });
+    expect(n.fields).toEqual({ ...DEFAULT_UPDATE_SETTINGS.fields, price: false });
+    expect(n.mapping).toEqual({ ...DEFAULT_MAPPING, priceReady: '' });
+    expect(normalizeUpdateSettings({ packageSource: 'Calculated Shipping' }).mapping).toMatchObject(
+      {
+        weight: 'Calculated Shipping Weight (Pounds)',
+        height: 'Calculated Shipping Height (Inches)',
+      },
+    );
+  });
+  it('converts metric packages', () => {
+    const m = {
+      ...DEFAULT_MAPPING,
+      weight: 'Kg',
+      weightUnit: 'kg' as const,
+      length: 'L',
+      width: 'W',
+      height: 'H',
+      sizeUnit: 'cm' as const,
+    };
+    expect(salsifyPackage(raw({ Kg: '1', L: '30', W: '20', H: '2.54' }), m)).toEqual({
+      lbs: 2,
+      oz: 4,
+      length: 12,
+      width: 8,
+      depth: 1,
+    });
+  });
+  it('reads a price without a ready check, and photos from another property', () => {
+    const m = { ...DEFAULT_MAPPING, price: 'MSRP', priceReady: '', images: 'Pics' };
+    expect(salsifyPrice(raw({ MSRP: '$1,299.50', 'eBay: Price Ready': 'No' }), m)).toBe(1299.5);
+    expect(
+      salsifyImages(raw({ Pics: ['http://x.com/1.jpg', 'not a url', 'https://x.com/1.jpg'] }), m),
+    ).toEqual(['https://x.com/1.jpg']);
   });
 });
 
@@ -141,6 +180,22 @@ describe('compareSingle', () => {
       value: 'China',
     });
     expect(r.diffs.find((d) => d.field === 'images')!.proposed).toEqual({ urls: PICS });
+  });
+
+  it('uses the mapped title and country properties', () => {
+    const settings = normalizeUpdateSettings({
+      mapping: { title: 'Short Title', country: 'Made In', countrySpecific: 'Country of Origin' },
+    });
+    const live = { ...inStep(), specifics: {} };
+    const r = compareSingle(live, raw({ 'Short Title': 'Scraper', 'Made In': 'Taiwan' }), {
+      ...ctx(),
+      settings,
+    });
+    expect(r.diffs.find((d) => d.field === 'title')!.proposed).toBe('Scraper');
+    expect(r.diffs.find((d) => d.field === 'country')!.proposed).toEqual({
+      name: 'Country of Origin',
+      value: 'Taiwan',
+    });
   });
 
   it('leaves alone what Salsify lacks, prices not ready, and fields turned off', () => {
