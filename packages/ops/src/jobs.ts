@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { jobRequest, jobRun, type Db } from '@emp/db';
 
 /** All times are US Eastern. */
@@ -359,10 +359,13 @@ export async function closeAbandonedRuns(db: Db): Promise<number> {
 
 /** Keep run history for 90 days. */
 export async function pruneJobRuns(db: Db, now = new Date()): Promise<void> {
-  await db.execute(
-    sql`delete from job_run where started_at < ${new Date(now.getTime() - 90 * 86_400_000)}`,
-  );
-  await db.execute(
-    sql`delete from job_request where picked_at is not null and picked_at < ${new Date(now.getTime() - 7 * 86_400_000)}`,
-  );
+  await db.delete(jobRun).where(lt(jobRun.startedAt, new Date(now.getTime() - 90 * 86_400_000)));
+  await db
+    .delete(jobRequest)
+    .where(
+      and(
+        isNotNull(jobRequest.pickedAt),
+        lt(jobRequest.pickedAt, new Date(now.getTime() - 7 * 86_400_000)),
+      ),
+    );
 }

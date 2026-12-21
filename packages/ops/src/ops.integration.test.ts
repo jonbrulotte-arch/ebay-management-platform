@@ -1,6 +1,6 @@
 /** Alerts, alert emails and the job run log (TEST_DATABASE_URL). */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { alert, createDb, type Db } from '@emp/db';
+import { alert, createDb, jobRequest, jobRun, type Db } from '@emp/db';
 import { freshTestDatabase } from '@emp/db/testing';
 import type { MailMessage } from '@emp/mail';
 import {
@@ -8,6 +8,7 @@ import {
   alertCounts,
   closeAlert,
   listAlerts,
+  pruneAlerts,
   raiseAlert,
   saveAlertSettings,
   sendAlertEmails,
@@ -17,6 +18,7 @@ import {
   claimJobRequests,
   closeAbandonedRuns,
   jobStatuses,
+  pruneJobRuns,
   requestJobRun,
   startJobRun,
 } from './jobs';
@@ -163,5 +165,41 @@ describe.skipIf(!base)('ops (integration)', () => {
     await syncAlerts(db, 'q:', []);
     await syncAlerts(db, 'q:', [a]);
     expect((await listAlerts(db, { view: 'open' })).filter((x) => x.key === 'q:1')).toHaveLength(1);
+  });
+
+  it('prunes old closed alerts, job runs and picked requests', async () => {
+    const now = new Date('2026-12-21T12:00:00Z');
+    const old = new Date('2026-01-01T00:00:00Z');
+    const [a] = await db
+      .insert(alert)
+      .values({
+        key: 'prune:old',
+        category: 'jobs',
+        severity: 'info',
+        title: 'old',
+        resolvedAt: old,
+      })
+      .returning();
+    const [b] = await db
+      .insert(alert)
+      .values({
+        key: 'prune:new',
+        category: 'jobs',
+        severity: 'info',
+        title: 'new',
+        resolvedAt: now,
+      })
+      .returning();
+    await db.insert(jobRun).values({ job: 'prune-test', trigger: 'schedule', startedAt: old });
+    await db.insert(jobRequest).values({ job: 'prune-test', pickedAt: old });
+    await pruneAlerts(db, now);
+    await pruneJobRuns(db, now);
+    const keys = (await db.select({ id: alert.id }).from(alert)).map((r) => r.id);
+    expect(keys).not.toContain(a!.id);
+    expect(keys).toContain(b!.id);
+    const runs = await db.select().from(jobRun);
+    expect(runs.filter((r) => r.job === 'prune-test')).toHaveLength(0);
+    const reqs = await db.select().from(jobRequest);
+    expect(reqs.filter((r) => r.job === 'prune-test')).toHaveLength(0);
   });
 });

@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, isNull, like, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, like, lt, notInArray, sql } from 'drizzle-orm';
 import { alert, appSetting, type Db } from '@emp/db';
 import { parseRecipients, type MailMessage } from '@emp/mail';
 import { JOB_TIME_ZONE } from './jobs';
@@ -27,6 +27,7 @@ export const ALERT_CATEGORIES: Record<string, string> = {
   returns: 'Returns and cases',
   competitors: 'Competitor prices',
   offers: 'Send Offers',
+  updates: 'Listing updates',
 };
 
 const RANK: Record<AlertSeverity, number> = { info: 0, warning: 1, critical: 2 };
@@ -215,9 +216,15 @@ export async function alertCounts(db: Db): Promise<AlertCounts> {
 
 /** Keep closed alerts for 180 days. */
 export async function pruneAlerts(db: Db, now = new Date()) {
-  await db.execute(
-    sql`delete from alert where resolved_at is not null and resolved_at < ${new Date(now.getTime() - 180 * 86_400_000)}`,
-  );
+  // The query builder sends dates as timestamps; a Date inside raw sql`` fails in postgres-js.
+  await db
+    .delete(alert)
+    .where(
+      and(
+        isNotNull(alert.resolvedAt),
+        lt(alert.resolvedAt, new Date(now.getTime() - 180 * 86_400_000)),
+      ),
+    );
 }
 
 // ---------------------------------------------------------------- settings and email
