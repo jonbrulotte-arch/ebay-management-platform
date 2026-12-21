@@ -23,7 +23,7 @@ import type {
   ReturnsDeps,
   StandingDeps,
 } from '@emp/insights';
-import type { OfferDeps } from '@emp/offers';
+import type { OfferDeps, OfferResultsDeps } from '@emp/offers';
 import type { OnboardingDeps } from '@emp/onboarding';
 import type { PayoutDeps } from '@emp/payouts';
 import { SalsifyClient } from '@emp/salsify';
@@ -41,6 +41,7 @@ export interface Context {
   onboardingDeps: () => OnboardingDeps;
   taxonomy: () => TaxonomyClient;
   offerDeps: () => OfferDeps;
+  offerResultsDeps: () => OfferResultsDeps;
   standingDeps: () => StandingDeps;
   performanceDeps: () => PerformanceDeps;
   discontinuedDeps: () => DiscontinuedDeps;
@@ -111,6 +112,12 @@ export function createContext(env: Env = loadEnv()): Context {
         inventory,
       };
     },
+    offerResultsDeps: () => ({
+      db,
+      fulfillment: new FulfillmentClient(
+        new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
+      ),
+    }),
     offerDeps: () => ({
       db,
       negotiation: new NegotiationClient(

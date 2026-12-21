@@ -27,6 +27,9 @@ export interface FulfillmentLineItem {
 export interface FulfillmentOrder {
   orderId: string;
   legacyOrderId?: string;
+  creationDate?: string;
+  /** NONE_REQUESTED, IN_PROGRESS, CANCELED… */
+  cancelStatus?: { cancelState?: string };
   buyer?: {
     username?: string;
     buyerRegistrationAddress?: { fullName?: string; contactAddress?: FulfillmentAddress };
@@ -56,5 +59,24 @@ export class FulfillmentClient {
       out.push(...(page.orders ?? []));
     }
     return out;
+  }
+
+  /** Orders created in [from, to] (eBay serves the last 90 days), 200 per page. */
+  async searchOrders(from: Date, to: Date): Promise<FulfillmentOrder[]> {
+    const out: FulfillmentOrder[] = [];
+    for (let offset = 0; ; offset += 200) {
+      const page = await this.rest.get<{ orders?: FulfillmentOrder[]; total?: number }>(
+        'api',
+        '/sell/fulfillment/v1/order',
+        {
+          filter: `creationdate:[${from.toISOString()}..${to.toISOString()}]`,
+          limit: '200',
+          offset: String(offset),
+        },
+      );
+      const orders = page.orders ?? [];
+      out.push(...orders);
+      if (orders.length < 200 || offset + 200 >= (page.total ?? 0)) return out;
+    }
   }
 }

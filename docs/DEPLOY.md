@@ -766,6 +766,12 @@ disconnected, sign-in expired, eBay down, throttled) stops the run after the fir
 schedule then tries again the next day. If eBay is unreachable when the schedule starts, it tries
 again the next hour.
 
+**Send Offers → Results** shows what the offers sold. eBay doesn't report whether a buyer took an
+offer, so the **Offer results** job (daily, 6:40 AM) reads the last two weeks of orders and
+counts a sale as an offer sale when the listing sold within 72 hours after the offer at or below
+the offer price; sales in that window at a higher price are shown apart. The table compares
+discounts: offers sent, buyers reached, offer sales, sales per buyer, units and revenue.
+
 ### Backups and restore
 
 The platform backs itself up: every night at 1:30 AM ET the worker writes an encrypted `pg_dump`

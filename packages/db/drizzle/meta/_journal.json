@@ -85,6 +85,13 @@
       "when": 1797887465365,
       "tag": "0011_returns_cases",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797887713528,
+      "tag": "0012_offer_sale",
+      "breakpoints": true
     }
   ]
 }

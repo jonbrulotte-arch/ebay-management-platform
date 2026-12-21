@@ -157,6 +157,15 @@ export const JOBS = {
     description: 'Sends the preset offer once a day when automatic sending is on.',
     manual: false,
   },
+  offerResults: {
+    name: 'offer-results',
+    cron: '40 6 * * *',
+    label: 'Offer results',
+    schedule: 'Daily, 6:40 AM',
+    description: 'Matches the last two weeks of orders to the offers sent before them.',
+    manual: true,
+    usesEbay: true,
+  },
   alertsEmail: {
     name: 'alerts-email',
     cron: '*/10 * * * *',

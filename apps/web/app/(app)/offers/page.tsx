@@ -15,6 +15,7 @@ import { cn, formatDateTime } from '@/lib/utils';
 import { SelectAll, TickedCount } from '../onboarding/selection';
 import { refreshFromEbay, sendTicked } from './actions';
 import { hourLabel } from './parse';
+import { OfferResults } from './results';
 import { SendTicked } from './send-button';
 
 export const dynamic = 'force-dynamic';
@@ -54,6 +55,7 @@ export default async function OffersPage({
   const tabs = [
     { key: 'eligible', label: 'Eligible', count: listings.length },
     { key: 'history', label: 'History', count: history.length },
+    { key: 'results', label: 'Results', count: null },
   ];
 
   return (
@@ -100,12 +102,16 @@ export default async function OffersPage({
             )}
           >
             {t.label}{' '}
-            <span className={t.key === view ? 'text-blue-100' : 'text-gray-400'}>{t.count}</span>
+            {t.count !== null ? (
+              <span className={t.key === view ? 'text-blue-100' : 'text-gray-400'}>{t.count}</span>
+            ) : null}
           </Link>
         ))}
       </nav>
 
-      {view === 'history' ? (
+      {view === 'results' ? (
+        <OfferResults />
+      ) : view === 'history' ? (
         <Table>
           <thead>
             <tr>

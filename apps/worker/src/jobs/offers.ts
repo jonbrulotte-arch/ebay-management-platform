@@ -1,4 +1,4 @@
-import { runAutoOffers } from '@emp/offers';
+import { refreshOfferResults, runAutoOffers } from '@emp/offers';
 import type { Context } from '../context';
 import { log } from '../log';
 
@@ -14,5 +14,12 @@ export async function offersJob(ctx: Context) {
     notSent: r.notSent,
     buyers: r.buyers,
   });
+  return r;
+}
+
+/** Daily: match recent orders to the offers sent before them. */
+export async function offerResultsJob(ctx: Context) {
+  const r = await refreshOfferResults(ctx.offerResultsDeps());
+  log('info', 'offer results matched', r);
   return r;
 }

@@ -24,7 +24,7 @@ import { pullDeletionNotices } from './jobs/pullDeletionNotices';
 import { runReconciliation } from './jobs/reconcile';
 import { nightlyBackupJob, verifyBackupJob } from './jobs/backup';
 import { loadEbayCategoriesIfMissing, refreshEbayCategoriesJob } from './jobs/ebayCategories';
-import { offersJob } from './jobs/offers';
+import { offerResultsJob, offersJob } from './jobs/offers';
 import { onboardingJob } from './jobs/onboarding';
 import { archivePayoutReportsJob } from './jobs/payoutArchive';
 import { sendPayoutReportJob } from './jobs/payoutReport';
@@ -57,6 +57,7 @@ const handlers: Record<string, () => Promise<unknown>> = {
   [JOBS.ebayCategories.name]: () => refreshEbayCategoriesJob(ctx),
   [JOBS.offers.name]: () => offersJob(ctx),
   [JOBS.alertsEmail.name]: () => alertsEmailJob(ctx),
+  [JOBS.offerResults.name]: () => offerResultsJob(ctx),
   [JOBS.sellerStanding.name]: () => sellerStandingJob(ctx),
   [JOBS.listingChecks.name]: () => listingChecksWorkerJob(ctx),
   [JOBS.listingPerformance.name]: () => listingPerformanceJob(ctx),

@@ -77,6 +77,9 @@ describe.skipIf(!url)('worker jobs (integration)', () => {
     backupConfig: () => {
       throw new Error('Backups are tested in packages/backup');
     },
+    offerResultsDeps: () => {
+      throw new Error('Offer results are tested in packages/offers');
+    },
     offerDeps: () => {
       throw new Error('Offers are tested in packages/offers');
     },

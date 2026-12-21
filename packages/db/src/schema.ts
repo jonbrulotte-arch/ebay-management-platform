@@ -576,3 +576,21 @@ export const ebayCase = pgTable('ebay_case', {
   respondBy: ts('respond_by'),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
+
+/** Sales on listings that were sent an offer, matched to the offer (Send Offers results). */
+export const offerSale = pgTable(
+  'offer_sale',
+  {
+    lineItemId: text('line_item_id').primaryKey(),
+    orderId: text('order_id').notNull(),
+    offerSentId: integer('offer_sent_id').notNull(),
+    listingId: text('listing_id').notNull(),
+    quantity: integer('quantity').notNull(),
+    unitPrice: numeric('unit_price', { precision: 12, scale: 2 }).notNull(),
+    /** offer: at or below the offer price (the buyer most likely took the offer); other: a sale
+     * in the window at a higher price. */
+    match: text('match').notNull(),
+    soldAt: ts('sold_at').notNull(),
+  },
+  (t) => [index('offer_sale_offer_idx').on(t.offerSentId)],
+);
