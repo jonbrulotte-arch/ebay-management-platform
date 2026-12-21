@@ -19,6 +19,7 @@ COPY packages/inventory/package.json packages/inventory/
 COPY packages/mail/package.json packages/mail/
 COPY packages/offers/package.json packages/offers/
 COPY packages/ops/package.json packages/ops/
+COPY packages/insights/package.json packages/insights/
 COPY packages/onboarding/package.json packages/onboarding/
 COPY packages/payouts/package.json packages/payouts/
 COPY packages/salsify/package.json packages/salsify/

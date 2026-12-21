@@ -82,3 +82,121 @@ describe('xmlEscape', () => {
     expect(xmlEscape(`1/2" & <3>'`)).toBe('1/2&quot; &amp; &lt;3&gt;&apos;');
   });
 });
+
+const wrap = (call: string, body: string, ack = 'Success') =>
+  `<?xml version="1.0" encoding="UTF-8"?><${call}Response xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>${ack}</Ack>${body}</${call}Response>`;
+
+const clientFor = (...xml: string[]) => {
+  const fetchMock = vi.fn<typeof fetch>();
+  for (const x of xml) fetchMock.mockResolvedValueOnce(new Response(x));
+  return {
+    fetchMock,
+    client: new TradingClient({
+      env: 'production',
+      getAccessToken: async () => 't',
+      fetch: fetchMock,
+    }),
+  };
+};
+
+describe('TradingClient.getItemDetail', () => {
+  it('parses item specifics, photos, watchers and product IDs', async () => {
+    const { client, fetchMock } = clientFor(
+      wrap(
+        'GetItem',
+        `<Item><ItemID>111</ItemID><SKU>A-1</SKU><Title>Wrench</Title>
+        <PrimaryCategory><CategoryID>42</CategoryID></PrimaryCategory>
+        <ItemSpecifics>
+          <NameValueList><Name>Brand</Name><Value>Steelman</Value></NameValueList>
+          <NameValueList><Name>Type</Name><Value>Socket</Value><Value>Wrench</Value></NameValueList>
+        </ItemSpecifics>
+        <Variations><VariationSpecificsSet><NameValueList><Name>Size</Name><Value>M</Value><Value>L</Value></NameValueList></VariationSpecificsSet></Variations>
+        <PictureDetails><PictureURL>https://i/1.jpg</PictureURL></PictureDetails>
+        <WatchCount>7</WatchCount>
+        <ProductListingDetails><UPC>Does not apply</UPC><BrandMPN><MPN>00028</MPN></BrandMPN></ProductListingDetails>
+        <SellingStatus><ListingStatus>Active</ListingStatus></SellingStatus></Item>`,
+      ),
+    );
+    const d = await client.getItemDetail('111');
+    expect(d).toMatchObject({
+      itemId: '111',
+      sku: 'A-1',
+      categoryId: '42',
+      specifics: { Brand: ['Steelman'], Type: ['Socket', 'Wrench'], Size: ['M', 'L'] },
+      pictureCount: 1,
+      watchCount: 7,
+      upc: null,
+      mpn: '00028',
+      brand: 'Steelman',
+      listingStatus: 'Active',
+    });
+    expect(String(fetchMock.mock.calls[0]![1]!.body)).toContain(
+      '<IncludeItemSpecifics>true</IncludeItemSpecifics>',
+    );
+  });
+});
+
+describe('TradingClient.getAdminEndedListings', () => {
+  it('pages and reads the policy violation', async () => {
+    const pageXml = (n: number, items: string) =>
+      wrap(
+        'GetSellerList',
+        `<ItemArray>${items}</ItemArray><PaginationResult><TotalNumberOfPages>2</TotalNumberOfPages></PaginationResult>`,
+      );
+    const { client } = clientFor(
+      pageXml(
+        1,
+        `<Item><ItemID>9</ItemID><SKU>X</SKU><Title>T</Title><ListingDetails><EndTime>2026-12-01T00:00:00Z</EndTime></ListingDetails>
+         <ItemPolicyViolation><PolicyID>123</PolicyID><PolicyText>Prohibited item</PolicyText></ItemPolicyViolation></Item>`,
+      ),
+      pageXml(2, `<Item><ItemID>10</ItemID><Title>U</Title></Item>`),
+    );
+    const rows = await client.getAdminEndedListings(new Date('2026-11-01'), new Date('2026-12-21'));
+    expect(rows).toEqual([
+      {
+        itemId: '9',
+        sku: 'X',
+        title: 'T',
+        endTime: '2026-12-01T00:00:00Z',
+        policyId: '123',
+        policyText: 'Prohibited item',
+      },
+      { itemId: '10', sku: null, title: 'U', endTime: null, policyId: null, policyText: null },
+    ]);
+  });
+});
+
+describe('TradingClient.endItems', () => {
+  it('matches results by correlation ID and keeps going on partial failure', async () => {
+    const { client, fetchMock } = clientFor(
+      wrap(
+        'EndItems',
+        `<EndItemResponseContainer><EndTime>2026-12-21T10:00:00Z</EndTime><CorrelationID>0</CorrelationID></EndItemResponseContainer>
+         <EndItemResponseContainer><CorrelationID>1</CorrelationID><Errors><ErrorCode>17</ErrorCode><SeverityCode>Error</SeverityCode><LongMessage>Not yours</LongMessage></Errors></EndItemResponseContainer>
+         <EndItemResponseContainer><CorrelationID>2</CorrelationID><Errors><ErrorCode>1047</ErrorCode><SeverityCode>Error</SeverityCode><LongMessage>Already ended</LongMessage></Errors></EndItemResponseContainer>`,
+        'PartialFailure',
+      ),
+    );
+    const r = await client.endItems([
+      { itemId: '1', reason: 'NotAvailable' },
+      { itemId: '2', reason: 'NotAvailable' },
+      { itemId: '3', reason: 'NotAvailable' },
+    ]);
+    expect(r).toEqual([
+      { itemId: '1', ended: true, endTime: '2026-12-21T10:00:00Z', error: null },
+      { itemId: '2', ended: false, endTime: null, error: '[17] Not yours' },
+      { itemId: '3', ended: true, endTime: null, error: null },
+    ]);
+    expect(String(fetchMock.mock.calls[0]![1]!.body)).toContain(
+      '<EndingReason>NotAvailable</EndingReason>',
+    );
+    await expect(
+      client.endItems(
+        Array.from({ length: 11 }, (_, i) => ({
+          itemId: String(i),
+          reason: 'NotAvailable' as const,
+        })),
+      ),
+    ).rejects.toThrow();
+  });
+});

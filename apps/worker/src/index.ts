@@ -12,6 +12,7 @@ import {
 } from '@emp/ops';
 import { createContext } from './context';
 import { alertsEmailJob } from './jobs/alertsEmail';
+import { listingChecksWorkerJob, sellerStandingJob } from './jobs/insights';
 import { syncEbayListings } from './jobs/syncEbayListings';
 import { pullDeletionNotices } from './jobs/pullDeletionNotices';
 import { runReconciliation } from './jobs/reconcile';
@@ -50,6 +51,8 @@ const handlers: Record<string, () => Promise<unknown>> = {
   [JOBS.ebayCategories.name]: () => refreshEbayCategoriesJob(ctx),
   [JOBS.offers.name]: () => offersJob(ctx),
   [JOBS.alertsEmail.name]: () => alertsEmailJob(ctx),
+  [JOBS.sellerStanding.name]: () => sellerStandingJob(ctx),
+  [JOBS.listingChecks.name]: () => listingChecksWorkerJob(ctx),
 };
 
 const abandoned = await closeAbandonedRuns(ctx.db);

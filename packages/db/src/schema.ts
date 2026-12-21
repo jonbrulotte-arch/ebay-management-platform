@@ -420,9 +420,74 @@ export const alert = pgTable(
     acknowledgedBy: integer('acknowledged_by'),
     resolvedAt: ts('resolved_at'),
     emailedAt: ts('emailed_at'),
+    /** Closed by hand: not raised again until the condition clears (or gets worse). */
+    suppressed: boolean('suppressed').notNull().default(false),
   },
   (t) => [
     index('alert_key_idx').on(t.key, t.resolvedAt),
     index('alert_open_idx').on(t.resolvedAt, t.severity),
   ],
 );
+
+/** A daily copy of eBay's seller standards and customer service metrics (Analytics API). */
+export const standingSnapshot = pgTable(
+  'standing_snapshot',
+  {
+    id: serial('id').primaryKey(),
+    takenAt: ts('taken_at').notNull().defaultNow(),
+    /** StandardsProfile[] from @emp/ebay. */
+    profiles: jsonb('profiles').notNull(),
+    /** ServiceMetric for ITEM_NOT_AS_DESCRIBED / ITEM_NOT_RECEIVED, or null if eBay gave none. */
+    notAsDescribed: jsonb('not_as_described'),
+    notReceived: jsonb('not_received'),
+  },
+  (t) => [index('standing_snapshot_taken_idx').on(t.takenAt)],
+);
+
+/** What GetItem says about each live listing, refreshed a few hundred a day in rotation. */
+export const listingDetail = pgTable('listing_detail', {
+  itemId: text('item_id').primaryKey(),
+  sku: text('sku'),
+  title: text('title'),
+  categoryId: text('category_id'),
+  conditionId: text('condition_id'),
+  listingStatus: text('listing_status'),
+  /** Item specific name → values. */
+  specifics: jsonb('specifics').notNull().default({}),
+  pictureCount: integer('picture_count').notNull().default(0),
+  watchCount: integer('watch_count').notNull().default(0),
+  upc: text('upc'),
+  ean: text('ean'),
+  mpn: text('mpn'),
+  brand: text('brand'),
+  /** The last GetItem error, if the last fetch failed. */
+  error: text('error'),
+  fetchedAt: ts('fetched_at').notNull().defaultNow(),
+});
+
+/** One problem the listing checks found on one listing. Rebuilt on each check run. */
+export const listingCheck = pgTable(
+  'listing_check',
+  {
+    itemId: text('item_id').notNull(),
+    check: text('check').notNull(),
+    severity: text('severity').notNull(), // critical | warning | info
+    detail: text('detail').notNull(),
+    foundAt: ts('found_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('listing_check_item_check_idx').on(t.itemId, t.check),
+    index('listing_check_check_idx').on(t.check),
+  ],
+);
+
+/** Listings eBay ended for a policy violation (GetSellerList AdminEndedItemsOnly). */
+export const adminEndedListing = pgTable('admin_ended_listing', {
+  itemId: text('item_id').primaryKey(),
+  sku: text('sku'),
+  title: text('title').notNull(),
+  endTime: ts('end_time'),
+  policyId: text('policy_id'),
+  policyText: text('policy_text'),
+  firstSeenAt: ts('first_seen_at').notNull().defaultNow(),
+});

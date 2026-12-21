@@ -57,6 +57,13 @@
       "when": 1797885745574,
       "tag": "0007_ops_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797886537420,
+      "tag": "0008_standing_listing_checks",
+      "breakpoints": true
     }
   ]
 }

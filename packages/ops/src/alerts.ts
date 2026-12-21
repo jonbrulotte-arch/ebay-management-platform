@@ -63,6 +63,20 @@ export async function raiseAlert(
       .where(eq(alert.id, open.id));
     return { id: open.id, created: false };
   }
+  // Someone closed this by hand while the condition still held: stay quiet unless it got worse.
+  const [closed] = await db
+    .select()
+    .from(alert)
+    .where(and(eq(alert.key, a.key), eq(alert.suppressed, true)))
+    .orderBy(desc(alert.id))
+    .limit(1);
+  if (closed) {
+    if (RANK[a.severity] <= RANK[closed.severity as AlertSeverity]) {
+      await db.update(alert).set({ lastSeenAt: now }).where(eq(alert.id, closed.id));
+      return { id: closed.id, created: false };
+    }
+    await db.update(alert).set({ suppressed: false }).where(eq(alert.key, a.key));
+  }
   const [row] = await db
     .insert(alert)
     .values({
@@ -86,6 +100,10 @@ export async function resolveAlert(db: Db, key: string, now = new Date()): Promi
     .set({ resolvedAt: now })
     .where(and(eq(alert.key, key), isNull(alert.resolvedAt)))
     .returning({ id: alert.id });
+  await db
+    .update(alert)
+    .set({ suppressed: false })
+    .where(and(eq(alert.key, key), eq(alert.suppressed, true)));
   return rows.length > 0;
 }
 
@@ -116,6 +134,17 @@ export async function syncAlerts(
       ),
     )
     .returning({ id: alert.id });
+  // Conditions that cleared lift the hold on alerts closed by hand.
+  await db
+    .update(alert)
+    .set({ suppressed: false })
+    .where(
+      and(
+        eq(alert.suppressed, true),
+        like(alert.key, `${prefix.replace(/[%_\\]/g, '\\$&')}%`),
+        keys.length ? notInArray(alert.key, keys) : undefined,
+      ),
+    );
   return { raised: current.length, created, resolved: resolved.length };
 }
 
@@ -127,11 +156,14 @@ export async function acknowledgeAlert(db: Db, id: number, userId: number, now =
     .where(and(eq(alert.id, id), isNull(alert.resolvedAt)));
 }
 
-/** Close an alert by hand (for ones no check will clear, such as a return that was dealt with). */
+/**
+ * Close an alert by hand (for ones no check will clear, such as a return that was dealt with).
+ * A check that still finds the condition keeps it closed, unless it becomes more serious.
+ */
 export async function closeAlert(db: Db, id: number, userId: number, now = new Date()) {
   await db
     .update(alert)
-    .set({ resolvedAt: now, acknowledgedAt: now, acknowledgedBy: userId })
+    .set({ resolvedAt: now, acknowledgedAt: now, acknowledgedBy: userId, suppressed: true })
     .where(and(eq(alert.id, id), isNull(alert.resolvedAt)));
 }
 

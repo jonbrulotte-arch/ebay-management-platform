@@ -12,6 +12,8 @@ import {
   LayoutDashboard,
   LogOut,
   HandCoins,
+  HeartPulse,
+  ListChecks,
   PackagePlus,
   ReceiptText,
   ScrollText,
@@ -28,6 +30,8 @@ type NavItem = { href: string; label: string; icon: React.ElementType; permissio
 const navItems: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, permission: 'dashboard.view' },
   { href: '/alerts', label: 'Alerts', icon: Bell, permission: 'alerts.view' },
+  { href: '/health', label: 'Account health', icon: HeartPulse, permission: 'health.view' },
+  { href: '/listings', label: 'Listings', icon: ListChecks, permission: 'listings.view' },
   { href: '/onboarding', label: 'Onboarding', icon: PackagePlus, permission: 'onboarding.view' },
   { href: '/offers', label: 'Send Offers', icon: HandCoins, permission: 'offers.view' },
   { href: '/payouts', label: 'Payouts', icon: ReceiptText, permission: 'payouts.view' },

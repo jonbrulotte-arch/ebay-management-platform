@@ -80,6 +80,12 @@ describe.skipIf(!url)('worker jobs (integration)', () => {
     offerDeps: () => {
       throw new Error('Offers are tested in packages/offers');
     },
+    standingDeps: () => {
+      throw new Error('Seller standing is tested in packages/insights');
+    },
+    listingCheckDeps: () => {
+      throw new Error('Listing checks are tested in packages/insights');
+    },
     onboardingDeps: () => {
       throw new Error('Onboarding is tested in packages/onboarding');
     },

@@ -14,3 +14,4 @@ export * from './listing';
 export * from './taxonomy';
 export * from './policies';
 export * from './negotiation';
+export * from './analytics';

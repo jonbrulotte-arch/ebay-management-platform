@@ -16,6 +16,8 @@ export interface RestClientOptions {
   getAccessToken: () => Promise<string>;
   fetch?: typeof fetch;
   marketplaceId?: string;
+  /** "IAF" for the Post-Order API, which wants `Authorization: IAF <token>`. */
+  authScheme?: 'Bearer' | 'IAF';
   /** Wait between retries; overridable in tests. */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -60,7 +62,7 @@ export class EbayRestClient {
       const res = await this.f(url, {
         method,
         headers: {
-          Authorization: `Bearer ${await this.opts.getAccessToken()}`,
+          Authorization: `${this.opts.authScheme ?? 'Bearer'} ${await this.opts.getAccessToken()}`,
           Accept: 'application/json',
           'X-EBAY-C-MARKETPLACE-ID': this.opts.marketplaceId ?? 'EBAY_US',
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),

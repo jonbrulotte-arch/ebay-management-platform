@@ -644,7 +644,9 @@ standing, listing checks, returns, competitor prices). Each alert closes by itse
 next check no longer finds the problem:
 
 - **Acknowledge** takes an alert off the sidebar count, but it stays open.
-- **Close** is for alerts no check will clear, such as a return that was dealt with.
+- **Close** is for alerts no check will clear, such as a return that was dealt with. A check
+  that still finds the problem keeps it closed (no new email) until the problem clears, unless
+  it becomes more serious.
 
 **Alerts → Email settings** chooses who is emailed. Critical alerts (eBay disconnected, a job
 failing three times in a row) are sent at once; the rest go in one digest a day (7 AM Eastern by
@@ -655,6 +657,31 @@ default), only when something is new. Use **Send a test email** to check deliver
 how it went, and when it last succeeded. Click a job for its recent runs. **Run now** starts a job
 within about 15 seconds (permission `jobs.run`); the payout report email and the Send Offers
 schedule can only run on their schedule. Runs are kept for 90 days, closed alerts for 180.
+
+### Account health and listing checks
+
+**Account health** shows eBay's seller level (current and projected), the seller standards
+measures behind it, and the not-as-described and not-received rates compared with similar
+sellers, by category. The **Seller standing** job reads them daily at 6:20 AM. Alerts: Below
+Standard (critical), a projected drop or a drop from Top Rated (warning), and a High or Very
+High not-as-described / not-received rating (warning). Permission `health.view`.
+
+**Listings** lists problems on live listings. eBay retired its Compliance API, so the platform
+checks listings itself: the **Listing checks** job (daily, 4:30 AM) reads 500 listings in detail
+with GetItem each run, never-read and oldest first, so all ~2,400 are re-read about every five
+days. It then checks every listing for:
+
+- **Ended by eBay** (critical, one alert per listing, with eBay's policy reason): listings eBay
+  ended for a policy violation in the last 30 days.
+- **Missing required item specifics** (warning), against the category's required aspects.
+- **No photos** and **No SKU** (warnings).
+- **Missing recommended item specifics**, **Fewer than 3 photos** and **No UPC or EAN** (notices:
+  shown on the page, no alert).
+
+Each warning raises one alert with the number of listings, and clears when they are fixed. After
+the first deploy, start both jobs from **Scheduled jobs → Run now** rather than waiting a day; the
+first listing run reads the first 500, and the rest follow over the next few days. Permission
+`listings.view` (Managers and Viewers get it, and `health.view`, automatically).
 
 ### Send Offers
 

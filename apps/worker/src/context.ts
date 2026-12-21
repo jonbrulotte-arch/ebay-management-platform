@@ -4,6 +4,7 @@ import { loadEnv, requireEnv, type Env } from '@emp/config';
 import { createDb, DbTokenStore, type Db } from '@emp/db';
 import {
   AccountClient,
+  AnalyticsClient,
   EbayOAuth,
   EbayRestClient,
   FinancesClient,
@@ -14,6 +15,7 @@ import {
   TradingClient,
 } from '@emp/ebay';
 import { GraphMailer } from '@emp/mail';
+import type { ListingCheckDeps, StandingDeps } from '@emp/insights';
 import type { OfferDeps } from '@emp/offers';
 import type { OnboardingDeps } from '@emp/onboarding';
 import type { PayoutDeps } from '@emp/payouts';
@@ -32,6 +34,8 @@ export interface Context {
   onboardingDeps: () => OnboardingDeps;
   taxonomy: () => TaxonomyClient;
   offerDeps: () => OfferDeps;
+  standingDeps: () => StandingDeps;
+  listingCheckDeps: () => ListingCheckDeps;
 }
 
 /** Wire up clients lazily, so Salsify-only commands work before eBay is configured and vice versa. */
@@ -103,6 +107,22 @@ export function createContext(env: Env = loadEnv()): Context {
         new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
       ),
     }),
+    standingDeps: () => ({
+      db,
+      analytics: new AnalyticsClient(
+        new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
+      ),
+    }),
+    listingCheckDeps: () => {
+      const taxonomy = new TaxonomyClient(
+        new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
+      );
+      return {
+        db,
+        trading: new TradingClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
+        fetchAspects: (categoryId: string) => taxonomy.aspects(categoryId),
+      };
+    },
     backupConfig: () => ({
       databaseUrl: env.DATABASE_URL,
       dir: env.BACKUP_DIR,

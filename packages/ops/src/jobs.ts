@@ -103,6 +103,25 @@ export const JOBS = {
     manual: true,
     usesEbay: true,
   },
+  sellerStanding: {
+    name: 'seller-standing',
+    cron: '20 6 * * *',
+    label: 'Seller standing',
+    schedule: 'Daily, 6:20 AM',
+    description: "Reads eBay's seller level and not-as-described / not-received rates.",
+    manual: true,
+    usesEbay: true,
+  },
+  listingChecks: {
+    name: 'listing-checks',
+    cron: '30 4 * * *',
+    label: 'Listing checks',
+    schedule: 'Daily, 4:30 AM',
+    description:
+      'Reads the next 500 listings in detail, checks every listing and finds listings eBay ended.',
+    manual: true,
+    usesEbay: true,
+  },
   offers: {
     name: 'offers',
     cron: '3 * * * *',

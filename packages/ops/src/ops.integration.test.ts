@@ -144,4 +144,24 @@ describe.skipIf(!base)('ops (integration)', () => {
     await closeAlert(db, a.id, 1);
     expect((await listAlerts(db, { view: 'closed' })).map((x) => x.id)).toContain(a.id);
   });
+
+  it('keeps an alert closed by hand quiet until its condition clears or gets worse', async () => {
+    const a = { key: 'q:1', category: 'listings', severity: 'warning' as const, title: 'Q' };
+    await syncAlerts(db, 'q:', [a]);
+    const [open] = await listAlerts(db, { view: 'open' }).then((r) =>
+      r.filter((x) => x.key === 'q:1'),
+    );
+    await closeAlert(db, open!.id, 1);
+    await syncAlerts(db, 'q:', [a]);
+    expect((await listAlerts(db, { view: 'open' })).some((x) => x.key === 'q:1')).toBe(false);
+    // Worse: raised again.
+    await syncAlerts(db, 'q:', [{ ...a, severity: 'critical' }]);
+    const again = (await listAlerts(db, { view: 'open' })).filter((x) => x.key === 'q:1');
+    expect(again).toHaveLength(1);
+    await closeAlert(db, again[0]!.id, 1);
+    // Cleared, then back: raised again.
+    await syncAlerts(db, 'q:', []);
+    await syncAlerts(db, 'q:', [a]);
+    expect((await listAlerts(db, { view: 'open' })).filter((x) => x.key === 'q:1')).toHaveLength(1);
+  });
 });
