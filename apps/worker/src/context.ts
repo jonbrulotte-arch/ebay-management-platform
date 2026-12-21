@@ -11,6 +11,7 @@ import {
   FulfillmentClient,
   getUserAccessToken,
   NegotiationClient,
+  PostOrderClient,
   TaxonomyClient,
   TradingClient,
 } from '@emp/ebay';
@@ -19,6 +20,7 @@ import type {
   DiscontinuedDeps,
   ListingCheckDeps,
   PerformanceDeps,
+  ReturnsDeps,
   StandingDeps,
 } from '@emp/insights';
 import type { OfferDeps } from '@emp/offers';
@@ -42,6 +44,7 @@ export interface Context {
   standingDeps: () => StandingDeps;
   performanceDeps: () => PerformanceDeps;
   discontinuedDeps: () => DiscontinuedDeps;
+  returnsDeps: () => ReturnsDeps;
   listingCheckDeps: () => ListingCheckDeps;
 }
 
@@ -121,6 +124,12 @@ export function createContext(env: Env = loadEnv()): Context {
       ),
     }),
     discontinuedDeps: () => ({ db, inventory }),
+    returnsDeps: () => ({
+      db,
+      postOrder: new PostOrderClient(
+        new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken, authScheme: 'IAF' }),
+      ),
+    }),
     performanceDeps: () => ({
       db,
       analytics: new AnalyticsClient(

@@ -16,6 +16,7 @@ import {
   discontinuedJob,
   listingChecksWorkerJob,
   listingPerformanceJob,
+  returnsJob,
   sellerStandingJob,
 } from './jobs/insights';
 import { syncEbayListings } from './jobs/syncEbayListings';
@@ -60,6 +61,7 @@ const handlers: Record<string, () => Promise<unknown>> = {
   [JOBS.listingChecks.name]: () => listingChecksWorkerJob(ctx),
   [JOBS.listingPerformance.name]: () => listingPerformanceJob(ctx),
   [JOBS.discontinued.name]: () => discontinuedJob(ctx),
+  [JOBS.returns.name]: () => returnsJob(ctx),
 };
 
 const abandoned = await closeAbandonedRuns(ctx.db);

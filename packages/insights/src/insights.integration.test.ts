@@ -17,6 +17,7 @@ import { TradingApiError, type ItemDetail, type StandardsProfile } from '@emp/eb
 import { checkSummary, listChecks, listingChecksJob } from './listingChecks';
 import { discontinuedCounts, endDiscontinued, refreshDiscontinued } from './discontinued';
 import { listingPerformance, refreshListingTraffic } from './performance';
+import { listCases, listReturns, refreshReturns, returnReasons, returnsSummary } from './returns';
 import { latestStanding, refreshStanding } from './standing';
 
 const base = process.env.TEST_DATABASE_URL;
@@ -293,5 +294,96 @@ describe.skipIf(!base)('insights (integration)', () => {
     expect((await db.select().from(alert)).find((a) => a.key === 'discontinued:ready')?.title).toBe(
       '1 discontinued listing is out of stock and ready to end',
     );
+  });
+
+  it('stores returns and cases and alerts on the ones that need a response', async () => {
+    const now = new Date('2026-12-21T12:00:00Z');
+    const ret = (id: string, over: Record<string, unknown> = {}) => ({
+      returnId: id,
+      orderId: 'o',
+      itemId: '1',
+      transactionId: 't',
+      quantity: 1,
+      reason: 'DOES_NOT_FIT',
+      reasonType: 'REMORSE',
+      type: 'MONEY_BACK',
+      state: 'RETURN_REQUESTED',
+      status: 'x',
+      createdAt: '2026-12-15T00:00:00Z',
+      sellerAction: null,
+      respondBy: null,
+      refund: 10,
+      currency: 'USD',
+      caseId: null,
+      ...over,
+    });
+    const deps = {
+      db,
+      now: () => now,
+      postOrder: {
+        searchReturns: async () => [
+          ret('R1', { sellerAction: 'SELLER_APPROVE_REQUEST', respondBy: '2026-12-22T00:00:00Z' }),
+          ret('R2', {
+            sellerAction: 'SELLER_ISSUE_REFUND',
+            respondBy: '2026-12-25T00:00:00Z',
+            reason: 'DEFECTIVE_ITEM',
+            reasonType: 'SNAD',
+          }),
+          ret('R3', { state: 'CLOSED', createdAt: '2026-10-01T00:00:00Z' }),
+        ],
+        searchCases: async () => [
+          {
+            caseId: 'C1',
+            caseType: 'ITEM_NOT_RECEIVED',
+            status: 'OPEN',
+            itemId: '1',
+            transactionId: null,
+            claimAmount: 20,
+            currency: 'USD',
+            createdAt: '2026-12-20T00:00:00Z',
+            respondBy: null,
+          },
+          {
+            caseId: 'C2',
+            caseType: null,
+            status: 'CLOSED',
+            itemId: '2',
+            transactionId: null,
+            claimAmount: null,
+            currency: null,
+            createdAt: '2026-11-01T00:00:00Z',
+            respondBy: null,
+          },
+        ],
+      },
+    };
+    expect(await refreshReturns(deps)).toEqual({
+      returns: 3,
+      needsResponse: 2,
+      cases: 2,
+      openCases: 1,
+    });
+    const alerts = (await db.select().from(alert)).filter(
+      (a) => a.key.startsWith('returns:') && !a.resolvedAt,
+    );
+    expect(alerts.map((a) => [a.key, a.severity]).sort()).toEqual([
+      ['returns:case:C1', 'critical'],
+      ['returns:return:R1', 'critical'],
+      ['returns:return:R2', 'warning'],
+    ]);
+    expect(alerts.find((a) => a.key === 'returns:return:R2')?.detail).toContain('Defective item');
+    expect((await listReturns(db, 'action')).map((x) => x.r.returnId)).toEqual(['R1', 'R2']);
+    expect((await listReturns(db, 'all')).length).toBe(3);
+    expect((await listCases(db)).map((x) => x.c.caseId)).toEqual(['C1', 'C2']);
+    const reasons = await returnReasons(db, 90, now);
+    expect(reasons[0]).toMatchObject({ itemId: '1', returns: 3, notAsDescribed: 1, refunds: 30 });
+    expect(reasons[0]!.reasons[0]).toEqual({ reason: 'Does not fit', count: 2 });
+    expect(await returnsSummary(db, now)).toMatchObject({
+      open: 2,
+      needsResponse: 2,
+      openCases: 1,
+      last30: 2,
+      cases30: 1,
+    });
   });
 });

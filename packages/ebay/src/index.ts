@@ -15,3 +15,4 @@ export * from './taxonomy';
 export * from './policies';
 export * from './negotiation';
 export * from './analytics';
+export * from './postOrder';

@@ -2,6 +2,7 @@ import {
   listingChecksJob,
   refreshDiscontinued,
   refreshListingTraffic,
+  refreshReturns,
   refreshStanding,
 } from '@emp/insights';
 import type { Context } from '../context';
@@ -32,5 +33,12 @@ export async function listingPerformanceJob(ctx: Context) {
 export async function discontinuedJob(ctx: Context) {
   const r = await refreshDiscontinued(ctx.discontinuedDeps());
   log('info', 'discontinued listings checked', r);
+  return r;
+}
+
+/** Every 4 hours: returns and cases, with alerts for the ones that need a response. */
+export async function returnsJob(ctx: Context) {
+  const r = await refreshReturns(ctx.returnsDeps());
+  log('info', 'returns read', r);
   return r;
 }

@@ -21,6 +21,7 @@ export const PERMISSIONS = {
   'listings.view':
     'See listing checks (item specifics, photos, listings eBay ended) and listing performance',
   'listings.end': 'End discontinued, out-of-stock listings on eBay',
+  'returns.view': 'See returns, cases and return reasons',
   'alerts.view': 'See alerts',
   'alerts.manage': 'Acknowledge and close alerts, and choose who gets alert emails',
   'jobs.view': 'See scheduled jobs and their runs',
@@ -66,6 +67,7 @@ export const DEFAULT_ROLES: { name: string; description: string; permissions: Pe
       'health.view',
       'listings.view',
       'listings.end',
+      'returns.view',
       'alerts.view',
       'alerts.manage',
       'jobs.view',
@@ -76,7 +78,7 @@ export const DEFAULT_ROLES: { name: string; description: string; permissions: Pe
   {
     name: 'Viewer',
     description:
-      'Read-only: dashboard, payouts, onboarding, offers, account health, listings and alerts',
+      'Read-only: dashboard, payouts, onboarding, offers, account health, listings, returns, alerts',
     permissions: [
       'dashboard.view',
       'payouts.view',
@@ -84,6 +86,7 @@ export const DEFAULT_ROLES: { name: string; description: string; permissions: Pe
       'offers.view',
       'health.view',
       'listings.view',
+      'returns.view',
       'alerts.view',
     ],
   },

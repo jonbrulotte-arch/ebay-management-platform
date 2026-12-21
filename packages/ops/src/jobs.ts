@@ -140,6 +140,15 @@ export const JOBS = {
     manual: true,
     usesEbay: true,
   },
+  returns: {
+    name: 'returns',
+    cron: '25 */4 * * *',
+    label: 'Returns and cases',
+    schedule: 'Every 4 hours',
+    description: 'Reads returns and cases from the last 120 days and alerts on the ones to answer.',
+    manual: true,
+    usesEbay: true,
+  },
   offers: {
     name: 'offers',
     cron: '3 * * * *',

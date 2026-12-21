@@ -705,8 +705,23 @@ stock (the inventory database, `MANGO_DB_*`):
 Nothing is ended automatically.
 
 After the first deploy, start the new jobs (Seller standing, Listing checks, Listing performance,
-Discontinued listings) from **Scheduled jobs → Run now** rather than waiting a day. The first
+Discontinued listings, Returns and cases) from **Scheduled jobs → Run now** rather than waiting a day. The first
 Listing checks run reads 500 listings; the rest follow over the next few days.
+
+### Returns and cases
+
+**Returns** (sidebar) shows eBay returns and cases (item not received / not as described) from
+the last 120 days, read every 4 hours by the **Returns and cases** job (eBay's Post-Order API; no
+buyer names are stored):
+
+- **Needs a response**: returns where eBay is waiting on you, soonest deadline first. Each raises
+  an alert: a warning, or critical within 24 hours of the deadline.
+- **Cases**: open cases first. Every open case is a critical alert, emailed at once.
+- **Reasons by listing**: returns per listing over 90 days, with reasons and "not as described"
+  counts, to find listings whose title, photos or specifics need fixing.
+
+Responding still happens in Seller Hub; alerts clear on the next read after you respond.
+Permission `returns.view` (Managers and Viewers).
 
 ### Send Offers
 

@@ -536,3 +536,43 @@ export const discontinuedListing = pgTable(
   },
   (t) => [index('discontinued_listing_status_idx').on(t.status)],
 );
+
+/** eBay returns as the seller (Post-Order API), refreshed every few hours. No buyer details. */
+export const ebayReturn = pgTable(
+  'ebay_return',
+  {
+    returnId: text('return_id').primaryKey(),
+    orderId: text('order_id'),
+    itemId: text('item_id'),
+    quantity: integer('quantity'),
+    reason: text('reason'),
+    reasonType: text('reason_type'),
+    type: text('type'),
+    state: text('state'),
+    status: text('status'),
+    createdAt: ts('created_at'),
+    sellerAction: text('seller_action'),
+    respondBy: ts('respond_by'),
+    refund: numeric('refund', { precision: 12, scale: 2 }),
+    currency: text('currency'),
+    caseId: text('case_id'),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('ebay_return_created_idx').on(t.createdAt),
+    index('ebay_return_item_idx').on(t.itemId),
+  ],
+);
+
+/** eBay cases (not received / not as described claims), refreshed with the returns. */
+export const ebayCase = pgTable('ebay_case', {
+  caseId: text('case_id').primaryKey(),
+  caseType: text('case_type'),
+  status: text('status'),
+  itemId: text('item_id'),
+  claimAmount: numeric('claim_amount', { precision: 12, scale: 2 }),
+  currency: text('currency'),
+  createdAt: ts('created_at'),
+  respondBy: ts('respond_by'),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
