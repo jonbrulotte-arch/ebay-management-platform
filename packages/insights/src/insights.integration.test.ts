@@ -4,6 +4,7 @@ import { alert, createDb, ebayListing, listingCheck, listingDetail, type Db } fr
 import { freshTestDatabase } from '@emp/db/testing';
 import { TradingApiError, type ItemDetail, type StandardsProfile } from '@emp/ebay';
 import { checkSummary, listChecks, listingChecksJob } from './listingChecks';
+import { listingPerformance, refreshListingTraffic } from './performance';
 import { latestStanding, refreshStanding } from './standing';
 
 const base = process.env.TEST_DATABASE_URL;
@@ -161,5 +162,46 @@ describe.skipIf(!base)('insights (integration)', () => {
     expect((await latestStanding(db))?.notAsDescribed).toBeNull();
     const a = (await db.select().from(alert)).find((x) => x.key === 'standing:level');
     expect(a?.title).toBe('Seller level dropped from Top Rated to Above Standard');
+  });
+
+  it('reads traffic for live listings in batches and works out rates', async () => {
+    const calls: { ids: string[]; from: string; to: string }[] = [];
+    const r = await refreshListingTraffic({
+      db,
+      now: () => new Date('2026-12-21T12:00:00Z'),
+      analytics: {
+        listingTraffic: async (ids, from, to) => {
+          calls.push({ ids, from, to });
+          const current = from === '2026-11-21';
+          return {
+            startDate: from,
+            endDate: to,
+            lastUpdatedDate: null,
+            rows: [
+              {
+                listingId: '1',
+                metrics: {
+                  LISTING_IMPRESSION_TOTAL: current ? 900 : 1000,
+                  LISTING_IMPRESSION_SEARCH_RESULTS_PAGE: 800,
+                  LISTING_VIEWS_TOTAL: current ? 40 : 100,
+                  LISTING_VIEWS_SOURCE_SEARCH_RESULTS_PAGE: 20,
+                  TRANSACTION: 4,
+                },
+              },
+            ],
+          };
+        },
+      },
+    });
+    expect(r).toMatchObject({ listings: 4, calls: 2, from: '2026-11-21', to: '2026-12-20' });
+    expect(calls[0]!.ids).toEqual(['1', '2', '3', '4']);
+    const p = await listingPerformance(db);
+    expect(p.rows).toHaveLength(4);
+    const one = p.rows.find((x) => x.itemId === '1')!;
+    expect(one).toMatchObject({ views: 40, sold: 4, ctr: 2.5, conversion: 10, viewsChange: -60 });
+    expect(one.segments).toEqual(['falling', 'top']);
+    expect(p.rows.find((x) => x.itemId === '2')!.segments).toEqual(['not-seen']);
+    expect(p.totals.views).toBe(40);
+    expect(p.previousTotals.views).toBe(100);
   });
 });

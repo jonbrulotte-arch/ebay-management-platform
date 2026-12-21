@@ -95,7 +95,7 @@ describe('parseTrafficReport', () => {
   it('orders values by the header and blanks values that do not apply', () => {
     const r = parseTrafficReport(
       {
-        header: { metrics: [{ key: 'LISTING_VIEWS_TOTAL' }, { key: 'CLICK_THROUGH_RATE' }] },
+        header: { metrics: [{ key: 'LISTING_VIEWS_TOTAL' }, { key: 'TRANSACTION' }] },
         records: [
           {
             dimensionValues: [{ value: '1234' }],
@@ -105,10 +105,10 @@ describe('parseTrafficReport', () => {
         ],
         startDate: '2026-11-01',
       },
-      ['CLICK_THROUGH_RATE', 'LISTING_VIEWS_TOTAL'],
+      ['TRANSACTION', 'LISTING_VIEWS_TOTAL'],
     );
     expect(r.rows).toEqual([
-      { listingId: '1234', metrics: { LISTING_VIEWS_TOTAL: 40, CLICK_THROUGH_RATE: null } },
+      { listingId: '1234', metrics: { LISTING_VIEWS_TOTAL: 40, TRANSACTION: null } },
     ]);
   });
 });

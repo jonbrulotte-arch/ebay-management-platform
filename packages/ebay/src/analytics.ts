@@ -135,12 +135,16 @@ export function parseServiceMetric(type: ServiceMetricType, body: unknown): Serv
   };
 }
 
+/**
+ * Counts only: eBay's own rate metrics don't say whether they are fractions or percentages, so
+ * click-through (search views / search impressions) and conversion (sales / views) are worked out
+ * from these.
+ */
 export const TRAFFIC_METRICS = [
   'LISTING_IMPRESSION_TOTAL',
   'LISTING_IMPRESSION_SEARCH_RESULTS_PAGE',
   'LISTING_VIEWS_TOTAL',
-  'CLICK_THROUGH_RATE',
-  'SALES_CONVERSION_RATE',
+  'LISTING_VIEWS_SOURCE_SEARCH_RESULTS_PAGE',
   'TRANSACTION',
 ] as const;
 export type TrafficMetric = (typeof TRAFFIC_METRICS)[number];

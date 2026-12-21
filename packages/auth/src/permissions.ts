@@ -18,7 +18,8 @@ export const PERMISSIONS = {
   'offers.send': 'Send offers to interested buyers on eBay',
   'offers.settings': 'Change the preset offer, message and automatic sending',
   'health.view': "See the account's seller level and not-as-described / not-received rates",
-  'listings.view': 'See listing checks (missing item specifics, photos, listings eBay ended)',
+  'listings.view':
+    'See listing checks (item specifics, photos, listings eBay ended) and listing performance',
   'alerts.view': 'See alerts',
   'alerts.manage': 'Acknowledge and close alerts, and choose who gets alert emails',
   'jobs.view': 'See scheduled jobs and their runs',

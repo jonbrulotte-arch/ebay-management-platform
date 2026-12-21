@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { requireUser } from '@/lib/auth';
 import { db } from '@/lib/server';
 import { cn, formatDate } from '@/lib/utils';
+import { ListingsTabs } from './tabs';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,6 +55,8 @@ export default async function ListingsPage({
         </>
       }
     >
+      <ListingsTabs active="/listings" />
+
       <nav className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
         <Link
           href={href(null)}

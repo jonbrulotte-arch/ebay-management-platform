@@ -1,4 +1,4 @@
-import { listingChecksJob, refreshStanding } from '@emp/insights';
+import { listingChecksJob, refreshListingTraffic, refreshStanding } from '@emp/insights';
 import type { Context } from '../context';
 import { log } from '../log';
 
@@ -13,5 +13,12 @@ export async function sellerStandingJob(ctx: Context) {
 export async function listingChecksWorkerJob(ctx: Context) {
   const r = await listingChecksJob(ctx.listingCheckDeps());
   log('info', 'listing checks done', r);
+  return r;
+}
+
+/** Daily: impressions, views and sales per listing for the last 30 days and the 30 before. */
+export async function listingPerformanceJob(ctx: Context) {
+  const r = await refreshListingTraffic(ctx.performanceDeps());
+  log('info', 'listing traffic read', r);
   return r;
 }

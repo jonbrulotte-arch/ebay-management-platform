@@ -678,8 +678,17 @@ days. It then checks every listing for:
 - **Missing recommended item specifics**, **Fewer than 3 photos** and **No UPC or EAN** (notices:
   shown on the page, no alert).
 
+**Listings → Performance** shows impressions, views, search click-through, sales and conversion
+per live listing for the last 30 days, compared with the 30 days before (eBay's traffic report,
+read daily at 5:15 AM by the **Listing performance** job, 200 listings per call). Listings are
+grouped into what to look at: **Hardly seen** (under 100 impressions), **Seen, rarely clicked**
+(500+ search impressions, under half the store's click-through), **Viewed, not bought** (30+
+views, no sales), **Views halved**, and **Best sellers** (top 50). Click-through is views from
+search ÷ search impressions; conversion is sales ÷ views.
+
 Each warning raises one alert with the number of listings, and clears when they are fixed. After
-the first deploy, start both jobs from **Scheduled jobs → Run now** rather than waiting a day; the
+the first deploy, start the three jobs (Seller standing, Listing checks, Listing performance) from **Scheduled
+jobs → Run now** rather than waiting a day; the
 first listing run reads the first 500, and the rest follow over the next few days. Permission
 `listings.view` (Managers and Viewers get it, and `health.view`, automatically).
 

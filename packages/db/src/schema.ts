@@ -491,3 +491,21 @@ export const adminEndedListing = pgTable('admin_ended_listing', {
   policyText: text('policy_text'),
   firstSeenAt: ts('first_seen_at').notNull().defaultNow(),
 });
+
+/** Traffic per live listing from eBay's traffic report: the last 30 days and the 30 before. */
+export const listingTraffic = pgTable(
+  'listing_traffic',
+  {
+    itemId: text('item_id').notNull(),
+    period: text('period').notNull(), // current | previous
+    startDate: text('start_date').notNull(), // YYYY-MM-DD
+    endDate: text('end_date').notNull(),
+    impressions: integer('impressions').notNull().default(0),
+    searchImpressions: integer('search_impressions').notNull().default(0),
+    views: integer('views').notNull().default(0),
+    searchViews: integer('search_views').notNull().default(0),
+    sold: integer('sold').notNull().default(0),
+    fetchedAt: ts('fetched_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('listing_traffic_item_period_idx').on(t.itemId, t.period)],
+);

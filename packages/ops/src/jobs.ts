@@ -122,6 +122,15 @@ export const JOBS = {
     manual: true,
     usesEbay: true,
   },
+  listingPerformance: {
+    name: 'listing-performance',
+    cron: '15 5 * * *',
+    label: 'Listing performance',
+    schedule: 'Daily, 5:15 AM',
+    description: 'Reads impressions, views and sales per listing for the last 60 days.',
+    manual: true,
+    usesEbay: true,
+  },
   offers: {
     name: 'offers',
     cron: '3 * * * *',
