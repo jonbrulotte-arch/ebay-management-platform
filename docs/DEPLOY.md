@@ -636,6 +636,26 @@ answers, because eBay takes a few seconds for each one:
 - **Following progress:** reload the page.
 - **Interrupted:** if the web container restarts partway, the listings not yet sent stay in Ready.
 
+### Alerts and scheduled jobs
+
+**Alerts** (sidebar, with a count of open alerts nobody has acknowledged) collects problems
+from every area: jobs that fail, the eBay connection, and the checks added later (seller
+standing, listing checks, returns, competitor prices). Each alert closes by itself when the
+next check no longer finds the problem:
+
+- **Acknowledge** takes an alert off the sidebar count, but it stays open.
+- **Close** is for alerts no check will clear, such as a return that was dealt with.
+
+**Alerts → Email settings** chooses who is emailed. Critical alerts (eBay disconnected, a job
+failing three times in a row) are sent at once; the rest go in one digest a day (7 AM Eastern by
+default), only when something is new. Use **Send a test email** to check delivery. Permissions:
+`alerts.view` and `alerts.manage`.
+
+**Admin → Scheduled jobs** lists every job the worker runs, when it last ran, how long it took,
+how it went, and when it last succeeded. Click a job for its recent runs. **Run now** starts a job
+within about 15 seconds (permission `jobs.run`); the payout report email and the Send Offers
+schedule can only run on their schedule. Runs are kept for 90 days, closed alerts for 180.
+
 ### Send Offers
 
 **Send Offers** lists the listings where eBay says buyers are interested (watching or with the

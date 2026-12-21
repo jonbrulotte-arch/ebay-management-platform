@@ -9,4 +9,5 @@ export async function archivePayoutReportsJob(ctx: Context) {
   if (r.failed.length && !r.archived.length) {
     throw new Error(`payout log: ${r.failed.length} payout(s) failed to generate`);
   }
+  return { archived: r.archived.length, failed: r.failed.length };
 }

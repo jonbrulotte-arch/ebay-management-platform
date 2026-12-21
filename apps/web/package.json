@@ -19,6 +19,7 @@
     "@emp/inventory": "workspace:*",
     "@emp/mail": "workspace:*",
     "@emp/offers": "workspace:*",
+    "@emp/ops": "workspace:*",
     "@emp/onboarding": "workspace:*",
     "@emp/payouts": "workspace:*",
     "@emp/salsify": "workspace:*",

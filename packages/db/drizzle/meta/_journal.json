@@ -50,6 +50,13 @@
       "when": 1797880095812,
       "tag": "0006_offers",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797885745574,
+      "tag": "0007_ops_alerts",
+      "breakpoints": true
     }
   ]
 }

@@ -366,3 +366,63 @@ export const offerSent = pgTable(
     index('offer_sent_at_idx').on(t.sentAt),
   ],
 );
+
+/** One run of a scheduled job (or one started by hand), for the Scheduled jobs page. */
+export const jobRun = pgTable(
+  'job_run',
+  {
+    id: serial('id').primaryKey(),
+    job: text('job').notNull(),
+    /** schedule | manual */
+    trigger: text('trigger').notNull().default('schedule'),
+    userId: integer('user_id'),
+    /** running | ok | failed */
+    status: text('status').notNull().default('running'),
+    summary: text('summary'),
+    error: text('error'),
+    startedAt: ts('started_at').notNull().defaultNow(),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [
+    index('job_run_job_idx').on(t.job, t.startedAt),
+    index('job_run_started_idx').on(t.startedAt),
+  ],
+);
+
+/** "Run now" asked for on the Scheduled jobs page; the worker picks these up. */
+export const jobRequest = pgTable('job_request', {
+  id: serial('id').primaryKey(),
+  job: text('job').notNull(),
+  userId: integer('user_id'),
+  requestedAt: ts('requested_at').notNull().defaultNow(),
+  pickedAt: ts('picked_at'),
+});
+
+/**
+ * Something that needs attention. `key` identifies the condition (e.g. "job:onboarding"), so a
+ * check that finds it again updates the open alert instead of adding another.
+ */
+export const alert = pgTable(
+  'alert',
+  {
+    id: serial('id').primaryKey(),
+    key: text('key').notNull(),
+    category: text('category').notNull(),
+    /** critical | warning | info */
+    severity: text('severity').notNull(),
+    title: text('title').notNull(),
+    detail: text('detail'),
+    link: text('link'),
+    count: integer('count').notNull().default(1),
+    firstSeenAt: ts('first_seen_at').notNull().defaultNow(),
+    lastSeenAt: ts('last_seen_at').notNull().defaultNow(),
+    acknowledgedAt: ts('acknowledged_at'),
+    acknowledgedBy: integer('acknowledged_by'),
+    resolvedAt: ts('resolved_at'),
+    emailedAt: ts('emailed_at'),
+  },
+  (t) => [
+    index('alert_key_idx').on(t.key, t.resolvedAt),
+    index('alert_open_idx').on(t.resolvedAt, t.severity),
+  ],
+);

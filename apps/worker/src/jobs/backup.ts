@@ -8,6 +8,7 @@ export async function nightlyBackupJob(ctx: Context) {
   const b = await createBackup(ctx.db, cfg, { kind: 'scheduled' });
   const pruned = await pruneBackups(ctx.db, cfg);
   log('info', 'backup', { file: b.fileName, sizeBytes: b.sizeBytes, pruned: pruned.length });
+  return `${b.fileName}, ${pruned.length} old backups pruned`;
 }
 
 /** Monthly: prove the newest backup restores, by restoring it into a scratch database. */

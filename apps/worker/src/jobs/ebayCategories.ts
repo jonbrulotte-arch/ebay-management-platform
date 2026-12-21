@@ -7,6 +7,7 @@ export async function refreshEbayCategoriesJob(ctx: Context) {
   const tree = await ctx.taxonomy().categories();
   const count = await storeCategoryTree(ctx.db, tree);
   log('info', 'eBay categories refreshed', { count, version: tree.version });
+  return `${count} categories (tree ${tree.version})`;
 }
 
 /** At startup: load the tree once if it has never been loaded (needs eBay to be connected). */

@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 import {
+  Bell,
+  CalendarClock,
   ChevronLeft,
   ChevronRight,
   DatabaseBackup,
@@ -25,6 +27,7 @@ type NavItem = { href: string; label: string; icon: React.ElementType; permissio
 
 const navItems: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, permission: 'dashboard.view' },
+  { href: '/alerts', label: 'Alerts', icon: Bell, permission: 'alerts.view' },
   { href: '/onboarding', label: 'Onboarding', icon: PackagePlus, permission: 'onboarding.view' },
   { href: '/offers', label: 'Send Offers', icon: HandCoins, permission: 'offers.view' },
   { href: '/payouts', label: 'Payouts', icon: ReceiptText, permission: 'payouts.view' },
@@ -33,6 +36,7 @@ const navItems: NavItem[] = [
 const adminNavItems: NavItem[] = [
   { href: '/admin/users', label: 'Users', icon: Users, permission: 'users.manage' },
   { href: '/admin/roles', label: 'Roles', icon: ShieldCheck, permission: 'roles.manage' },
+  { href: '/admin/jobs', label: 'Scheduled jobs', icon: CalendarClock, permission: 'jobs.view' },
   { href: '/admin/backups', label: 'Backups', icon: DatabaseBackup, permission: 'backups.manage' },
   { href: '/admin/audit', label: 'Audit log', icon: ScrollText, permission: 'audit.view' },
   { href: '/settings', label: 'Settings', icon: Settings, permission: 'payouts.settings' },
@@ -45,9 +49,12 @@ const isActive = (pathname: string, href: string) =>
 export function Sidebar({
   user,
   permissions,
+  badges = {},
 }: {
   user: { name: string; role: string };
   permissions: string[];
+  /** A count shown on a nav item, e.g. open alerts; red when critical. */
+  badges?: Record<string, { count: number; critical: boolean }>;
 }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
@@ -67,8 +74,29 @@ export function Sidebar({
           : 'text-gray-300 hover:bg-gray-800 hover:text-white',
       )}
     >
-      <Icon className="h-5 w-5 shrink-0" />
-      {!collapsed && <span>{label}</span>}
+      <span className="relative">
+        <Icon className="h-5 w-5 shrink-0" />
+        {collapsed && badges[href] ? (
+          <span
+            className={cn(
+              'absolute -top-1 -right-1 h-2 w-2 rounded-full',
+              badges[href].critical ? 'bg-red-500' : 'bg-yellow-400',
+            )}
+          />
+        ) : null}
+      </span>
+      {!collapsed && <span className="flex-1">{label}</span>}
+      {!collapsed && badges[href] ? (
+        <span
+          className={cn(
+            'rounded-full px-1.5 py-0.5 text-xs leading-none font-semibold',
+            badges[href].critical ? 'bg-red-500 text-white' : 'bg-yellow-400 text-gray-900',
+          )}
+          aria-label={`${badges[href].count} open alerts`}
+        >
+          {badges[href].count > 99 ? '99+' : badges[href].count}
+        </span>
+      ) : null}
     </Link>
   );
 
