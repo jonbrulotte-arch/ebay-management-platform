@@ -200,3 +200,88 @@ describe('TradingClient.endItems', () => {
     ).rejects.toThrow();
   });
 });
+
+describe('TradingClient.getListingContent', () => {
+  const sellerList = (items: string, total = 1) =>
+    `<GetSellerListResponse xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Success</Ack>` +
+    `<PaginationResult><TotalNumberOfPages>${total}</TotalNumberOfPages></PaginationResult>` +
+    `<ItemArray>${items}</ItemArray></GetSellerListResponse>`;
+
+  it('reads content, package and specifics, and skips ended listings', async () => {
+    const { client, fetchMock } = clientFor(
+      sellerList(
+        `<Item><ItemID>111</ItemID><SKU>00028-S</SKU><Title>Scraper &amp; Tool</Title>` +
+          `<Description>&lt;p&gt;Hello&lt;/p&gt;</Description>` +
+          `<StartPrice currencyID="USD">9.99</StartPrice><Currency>USD</Currency>` +
+          `<SellingStatus><ListingStatus>Active</ListingStatus></SellingStatus>` +
+          `<PictureDetails><PictureURL>https://i.ebayimg.com/a.jpg</PictureURL></PictureDetails>` +
+          `<ShippingPackageDetails><PackageDepth unit="in">2</PackageDepth><PackageLength unit="in">9</PackageLength>` +
+          `<PackageWidth unit="in">7</PackageWidth><WeightMajor unit="lbs">0</WeightMajor><WeightMinor unit="oz">5</WeightMinor></ShippingPackageDetails>` +
+          `<ItemSpecifics><NameValueList><Name>Country/Region of Manufacture</Name><Value>China</Value></NameValueList></ItemSpecifics>` +
+          `</Item>` +
+          `<Item><ItemID>222</ItemID><Title>Gloves</Title><SellingStatus><ListingStatus>Active</ListingStatus></SellingStatus>` +
+          `<Variations><Variation><SKU>G-M</SKU><StartPrice>19.99</StartPrice></Variation><Variation><SKU>G-L</SKU><StartPrice>21.99</StartPrice></Variation></Variations></Item>` +
+          `<Item><ItemID>333</ItemID><Title>Old</Title><SellingStatus><ListingStatus>Completed</ListingStatus></SellingStatus></Item>`,
+      ),
+    );
+    const rows = await client.getListingContent(new Date('2026-12-01T00:00:00Z'));
+    expect(rows.map((r) => r.itemId)).toEqual(['111', '222']);
+    expect(rows[0]).toMatchObject({
+      sku: '00028-S',
+      title: 'Scraper & Tool',
+      descriptionHtml: '<p>Hello</p>',
+      price: 9.99,
+      pictureUrls: ['https://i.ebayimg.com/a.jpg'],
+      package: { lbs: 0, oz: 5, length: 9, width: 7, depth: 2 },
+      specifics: { 'Country/Region of Manufacture': ['China'] },
+      variations: [],
+    });
+    expect(rows[1]!.variations).toEqual([
+      { sku: 'G-M', price: 19.99 },
+      { sku: 'G-L', price: 21.99 },
+    ]);
+    const body = String(fetchMock.mock.calls[0]![1]!.body);
+    expect(body).toContain('<EndTimeTo>2027-03-30T00:00:00.000Z</EndTimeTo>');
+  });
+});
+
+describe('TradingClient.reviseContent and revisePrices', () => {
+  const ok = (call: string) =>
+    `<${call}Response xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Warning</Ack>` +
+    `<Errors><SeverityCode>Warning</SeverityCode><LongMessage>Heads up</LongMessage></Errors></${call}Response>`;
+
+  it('sends only the fields given, escaped', async () => {
+    const { client, fetchMock } = clientFor(ok('ReviseFixedPriceItem'));
+    const warnings = await client.reviseContent({
+      itemId: '111',
+      title: 'A & B',
+      package: { lbs: 1, oz: 3, length: 9, width: 7, depth: 2 },
+      itemSpecifics: { Brand: ['STEELMAN'], Empty: [] },
+    });
+    expect(warnings).toEqual(['Heads up']);
+    const body = String(fetchMock.mock.calls[0]![1]!.body);
+    expect(body).toContain('<ItemID>111</ItemID><Title>A &amp; B</Title>');
+    expect(body).toContain(
+      '<WeightMajor unit="lbs">1</WeightMajor><WeightMinor unit="oz">3</WeightMinor>',
+    );
+    expect(body).toContain(
+      '<NameValueList><Name>Brand</Name><Value>STEELMAN</Value></NameValueList>',
+    );
+    expect(body).not.toContain('Empty');
+    expect(body).not.toContain('<Description>');
+    expect(body).not.toContain('<StartPrice>');
+  });
+
+  it('sends prices four at a time', async () => {
+    const { client, fetchMock } = clientFor(
+      ok('ReviseInventoryStatus'),
+      ok('ReviseInventoryStatus'),
+    );
+    await client.revisePrices(
+      ['A', 'B', 'C', 'D', 'E'].map((sku, i) => ({ itemId: '222', sku, price: 10 + i })),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const second = String(fetchMock.mock.calls[1]![1]!.body);
+    expect(second).toContain('<ItemID>222</ItemID><SKU>E</SKU><StartPrice>14.00</StartPrice>');
+  });
+});

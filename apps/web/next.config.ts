@@ -13,6 +13,7 @@ const config: NextConfig = {
     '@emp/offers',
     '@emp/ops',
     '@emp/insights',
+    '@emp/updates',
     '@emp/onboarding',
     '@emp/payouts',
     '@emp/salsify',

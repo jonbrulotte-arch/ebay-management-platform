@@ -101,6 +101,9 @@ describe.skipIf(!url)('worker jobs (integration)', () => {
     performanceDeps: () => {
       throw new Error('Listing performance is tested in packages/insights');
     },
+    updatesDeps: () => {
+      throw new Error('not used');
+    },
     listingCheckDeps: () => {
       throw new Error('Listing checks are tested in packages/insights');
     },

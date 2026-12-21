@@ -31,6 +31,7 @@ import { onboardingJob } from './jobs/onboarding';
 import { archivePayoutReportsJob } from './jobs/payoutArchive';
 import { sendPayoutReportJob } from './jobs/payoutReport';
 import { syncSalsifyProducts } from './jobs/syncSalsify';
+import { listingUpdatesJob, listingUpdatesSendJob } from './jobs/updates';
 import { log } from './log';
 
 const TZ = JOB_TIME_ZONE;
@@ -67,6 +68,8 @@ const handlers: Record<string, () => Promise<unknown>> = {
   [JOBS.discontinued.name]: () => discontinuedJob(ctx),
   [JOBS.returns.name]: () => returnsJob(ctx),
   [JOBS.competitorPrices.name]: () => competitorPricesJob(ctx),
+  [JOBS.listingUpdates.name]: () => listingUpdatesJob(ctx),
+  [JOBS.listingUpdatesSend.name]: () => listingUpdatesSendJob(ctx),
 };
 
 const abandoned = await closeAbandonedRuns(ctx.db);

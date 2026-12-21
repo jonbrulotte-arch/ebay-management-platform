@@ -26,6 +26,7 @@
     "@emp/onboarding": "workspace:*",
     "@emp/ops": "workspace:*",
     "@emp/payouts": "workspace:*",
+    "@emp/updates": "workspace:*",
     "@emp/salsify": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "pg-boss": "^12.42.1"

@@ -616,3 +616,69 @@ export const competitorPrice = pgTable(
   },
   (t) => [index('competitor_price_checked_idx').on(t.checkedAt)],
 );
+
+/**
+ * Listing updates: a live listing's field whose Salsify value differs from eBay, waiting for
+ * review. One row per listing and field; it goes away when eBay matches Salsify again.
+ */
+export const contentChange = pgTable(
+  'content_change',
+  {
+    id: serial('id').primaryKey(),
+    itemId: text('item_id').notNull(),
+    // title | description | price | package | country | images
+    field: text('field').notNull(),
+    sku: text('sku'),
+    listingTitle: text('listing_title').notNull(),
+    /** What eBay has now, for display (a description as plain text). */
+    current: jsonb('current'),
+    /** What will be sent to eBay. */
+    proposed: jsonb('proposed').notNull(),
+    proposedHash: text('proposed_hash').notNull(),
+    // pending | queued | failed | skipped
+    status: text('status').notNull().default('pending'),
+    error: text('error'),
+    detectedAt: ts('detected_at').notNull().defaultNow(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+    queuedBy: integer('queued_by'),
+    queuedAt: ts('queued_at'),
+  },
+  (t) => [
+    uniqueIndex('content_change_item_field_idx').on(t.itemId, t.field),
+    index('content_change_status_idx').on(t.status),
+  ],
+);
+
+/**
+ * The Salsify value a listing's field was last known to match, for fields eBay can't be compared
+ * with directly (photos: eBay re-hosts them under its own URLs).
+ */
+export const contentBaseline = pgTable(
+  'content_baseline',
+  {
+    itemId: text('item_id').notNull(),
+    field: text('field').notNull(),
+    hash: text('hash').notNull(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('content_baseline_item_field_idx').on(t.itemId, t.field)],
+);
+
+/** Every listing update sent to eBay, and how it went. */
+export const contentUpdateLog = pgTable(
+  'content_update_log',
+  {
+    id: serial('id').primaryKey(),
+    itemId: text('item_id').notNull(),
+    sku: text('sku'),
+    listingTitle: text('listing_title'),
+    field: text('field').notNull(),
+    before: jsonb('before'),
+    after: jsonb('after'),
+    ok: boolean('ok').notNull(),
+    error: text('error'),
+    userId: integer('user_id'),
+    sentAt: ts('sent_at').notNull().defaultNow(),
+  },
+  (t) => [index('content_update_log_sent_idx').on(t.sentAt)],
+);

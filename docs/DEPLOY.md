@@ -705,7 +705,7 @@ stock (the inventory database, `MANGO_DB_*`):
 Nothing is ended automatically.
 
 After the first deploy, start the new jobs (Seller standing, Listing checks, Listing performance,
-Discontinued listings, Returns and cases, Competitor prices, Offer results) from **Scheduled jobs → Run now** rather than waiting a day. The first
+Discontinued listings, Returns and cases, Competitor prices, Offer results, Listing updates check) from **Scheduled jobs → Run now** rather than waiting a day. The first
 Listing checks run reads 500 listings; the rest follow over the next few days.
 
 ### Returns and cases
@@ -736,6 +736,32 @@ cheapest** and **No other sellers**. A very large gap often means eBay matched a
 (a part, a lot or a kit), so check the listing before changing a price. UPCs come from the Listing
 checks job, so the watch fills in as that job reads listings. Permission `competitors.view`
 (Managers and Viewers).
+
+### Listing updates
+
+**Listings → Updates** keeps live listings in step with Salsify. Every night at 4:10 AM (after the
+Salsify sync), the **Listing updates check** reads every active listing from eBay and compares it
+with its Salsify product (matched by Part Number = SKU, else by eBay ID):
+
+| Field             | From Salsify                                                           | Compared with eBay                                                                              |
+| ----------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Title             | eBay Item Title (or Brand + Item Name + Part Number, as in Onboarding) | exact text                                                                                      |
+| Description       | the Onboarding description template                                    | its words (markup ignored)                                                                      |
+| Price             | eBay Price, only when eBay: Price Ready is Yes                         | to the cent; variations per SKU                                                                 |
+| Package           | Shipping Weight (Pounds) / Length / Width / Height (Inches)            | weight rounded up to the ounce, sides to whole inches                                           |
+| Country of origin | Country of Origin                                                      | the Country/Region of Manufacture (or Country of Origin) item specific                          |
+| Photos            | Marketplace Image URLs                                                 | eBay re-hosts photos, so the first check compares the count, then whether Salsify's set changed |
+
+Nothing changes on eBay until someone with `listings.update` (Managers) ticks the changes and
+clicks **Send to eBay**; the worker sends them within a minute, one revision per listing. eBay's
+refusals show under **Refused** with eBay's reason (and a warning alert); **Skip** leaves a change
+as it is until Salsify changes again. **Sent** is the history, with who sent what. **Settings**
+turns fields on or off and switches the package to the Calculated Shipping properties.
+**Check now** runs the comparison without waiting for the night. Variation listings get price
+updates only; their other content is shared by the family. Viewers can see the lists but not send.
+
+The first check will find a lot of description differences on listings made before the platform's
+template: review a few before sending them in bulk.
 
 ### Weekly report email
 

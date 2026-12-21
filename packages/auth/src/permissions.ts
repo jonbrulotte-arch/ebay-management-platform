@@ -21,6 +21,7 @@ export const PERMISSIONS = {
   'listings.view':
     'See listing checks (item specifics, photos, listings eBay ended) and listing performance',
   'listings.end': 'End discontinued, out-of-stock listings on eBay',
+  'listings.update': 'Send title, description, price, package, origin and photo updates to eBay',
   'returns.view': 'See returns, cases and return reasons',
   'competitors.view': "See other sellers' prices for our listings",
   'alerts.view': 'See alerts',
@@ -68,6 +69,7 @@ export const DEFAULT_ROLES: { name: string; description: string; permissions: Pe
       'health.view',
       'listings.view',
       'listings.end',
+      'listings.update',
       'returns.view',
       'competitors.view',
       'alerts.view',

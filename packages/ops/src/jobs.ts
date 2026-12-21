@@ -140,6 +140,25 @@ export const JOBS = {
     manual: true,
     usesEbay: true,
   },
+  listingUpdates: {
+    name: 'listing-updates',
+    cron: '10 4 * * *',
+    label: 'Listing updates check',
+    schedule: 'Daily, 4:10 AM',
+    description:
+      'Compares live listings’ title, description, price, package, country of origin and photos with Salsify, for review.',
+    manual: true,
+    usesEbay: true,
+  },
+  listingUpdatesSend: {
+    name: 'listing-updates-send',
+    cron: '25 * * * *',
+    label: 'Listing updates: send',
+    schedule: 'When someone sends updates, and hourly',
+    description: 'Sends the listing updates people approved to eBay.',
+    manual: true,
+    usesEbay: true,
+  },
   competitorPrices: {
     name: 'competitor-prices',
     cron: '30 1 * * *',

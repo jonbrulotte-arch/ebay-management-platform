@@ -35,6 +35,11 @@ const parser = new XMLParser({
       'GetItemResponse.Item.Variations.VariationSpecificsSet.NameValueList',
       'GetItemResponse.Item.Variations.VariationSpecificsSet.NameValueList.Value',
       'GetSellerListResponse.ItemArray.Item',
+      'GetSellerListResponse.ItemArray.Item.ItemSpecifics.NameValueList',
+      'GetSellerListResponse.ItemArray.Item.ItemSpecifics.NameValueList.Value',
+      'GetSellerListResponse.ItemArray.Item.PictureDetails.PictureURL',
+      'GetSellerListResponse.ItemArray.Item.Variations.Variation',
+      'ReviseInventoryStatusResponse.InventoryStatus',
       'EndItemsResponse.EndItemResponseContainer',
     ].includes(String(jpath)) ||
     name === 'Errors' ||
@@ -178,6 +183,73 @@ export class TradingClient {
     }
   }
 
+  /**
+   * Every active listing with its content: title, description, price, photos, package and item
+   * specifics (GetSellerList by end time; good-'til-cancelled listings end within the next 30 days
+   * and are renewed, so a 119-day window covers them all). 100 per page.
+   */
+  async getListingContent(now = new Date()): Promise<ListingContent[]> {
+    const out: ListingContent[] = [];
+    const to = new Date(now.getTime() + 119 * 86_400_000);
+    const sel = [
+      'ItemArray.Item.ItemID',
+      'ItemArray.Item.SKU',
+      'ItemArray.Item.Title',
+      'ItemArray.Item.Description',
+      'ItemArray.Item.StartPrice',
+      'ItemArray.Item.Currency',
+      'ItemArray.Item.ListingType',
+      'ItemArray.Item.SellingStatus.ListingStatus',
+      'ItemArray.Item.PictureDetails.PictureURL',
+      'ItemArray.Item.ShippingPackageDetails',
+      'ItemArray.Item.ItemSpecifics',
+      'ItemArray.Item.Variations.Variation.SKU',
+      'ItemArray.Item.Variations.Variation.StartPrice',
+      'PaginationResult',
+    ]
+      .map((x) => `<OutputSelector>${x}</OutputSelector>`)
+      .join('');
+    for (let page = 1; ; page++) {
+      const root = await this.call(
+        'GetSellerList',
+        `<EndTimeFrom>${now.toISOString()}</EndTimeFrom><EndTimeTo>${to.toISOString()}</EndTimeTo>` +
+          `<IncludeVariations>true</IncludeVariations><DetailLevel>ReturnAll</DetailLevel>` +
+          `<Pagination><EntriesPerPage>100</EntriesPerPage><PageNumber>${page}</PageNumber></Pagination>` +
+          sel,
+      );
+      const { listings, totalPages } = parseListingContent(root);
+      out.push(...listings);
+      if (page >= totalPages || !listings.length) return out;
+    }
+  }
+
+  /**
+   * Change a listing's content (ReviseFixedPriceItem). Only the fields given are sent; item
+   * specifics and photos replace the whole set. Returns eBay's warnings; throws TradingApiError.
+   */
+  async reviseContent(r: ContentRevision): Promise<string[]> {
+    const root = await this.call('ReviseFixedPriceItem', revisionXml(r));
+    return warnings(root);
+  }
+
+  /** Set prices by SKU (ReviseInventoryStatus, 4 per call); works for variations too. */
+  async revisePrices(items: { itemId: string; sku?: string | null; price: number }[]) {
+    for (let i = 0; i < items.length; i += 4) {
+      await this.call(
+        'ReviseInventoryStatus',
+        items
+          .slice(i, i + 4)
+          .map(
+            (it) =>
+              `<InventoryStatus><ItemID>${xmlEscape(it.itemId)}</ItemID>` +
+              (it.sku ? `<SKU>${xmlEscape(it.sku)}</SKU>` : '') +
+              `<StartPrice>${it.price.toFixed(2)}</StartPrice></InventoryStatus>`,
+          )
+          .join(''),
+      );
+    }
+  }
+
   /** End up to 10 listings early in one call; each comes back ended or with eBay's reason. */
   async endItems(items: { itemId: string; reason: EndReason }[]): Promise<EndItemResult[]> {
     if (items.length > 10) throw new Error('EndItems takes at most 10 listings per call.');
@@ -198,6 +270,148 @@ export class TradingClient {
       items.map((i) => i.itemId),
     );
   }
+}
+
+/** A package as eBay stores it: pounds and ounces, whole inches. */
+export interface PackageDetails {
+  lbs: number;
+  oz: number;
+  length: number;
+  width: number;
+  depth: number;
+}
+
+export interface ListingContent {
+  itemId: string;
+  sku: string | null;
+  title: string;
+  descriptionHtml: string;
+  price: number | null;
+  currency: string | null;
+  pictureUrls: string[];
+  package: PackageDetails | null;
+  specifics: Record<string, string[]>;
+  /** Variation listings: each variation's SKU and price; empty for a single-item listing. */
+  variations: { sku: string; price: number | null }[];
+}
+
+export interface ContentRevision {
+  itemId: string;
+  title?: string;
+  descriptionHtml?: string;
+  /** Single-item listings only; use revisePrices for variations. */
+  price?: number;
+  pictureUrls?: string[];
+  package?: PackageDetails;
+  /** The complete set: eBay replaces every item specific with these. */
+  itemSpecifics?: Record<string, string[]>;
+}
+
+const num = (v: unknown): number | null => {
+  const t = text(v);
+  if (t === null) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Exported for tests. */
+export function parseListingContent(root: Xml): { listings: ListingContent[]; totalPages: number } {
+  const items = ((root.ItemArray as Xml | undefined)?.Item as Xml[] | undefined) ?? [];
+  const listings: ListingContent[] = [];
+  for (const item of items) {
+    const status = text((item.SellingStatus as Xml | undefined)?.ListingStatus);
+    if (status && status !== 'Active') continue;
+    const specifics: Record<string, string[]> = {};
+    for (const nv of ((item.ItemSpecifics as Xml | undefined)?.NameValueList as
+      Xml[] | undefined) ?? []) {
+      const name = text(nv.Name);
+      if (!name) continue;
+      specifics[name] = ((nv.Value as unknown[] | undefined) ?? [])
+        .map((v) => text(v))
+        .filter((v): v is string => !!v);
+    }
+    const spd = item.ShippingPackageDetails as Xml | undefined;
+    const pkg: PackageDetails | null = spd
+      ? {
+          lbs: num(spd.WeightMajor) ?? 0,
+          oz: num(spd.WeightMinor) ?? 0,
+          length: num(spd.PackageLength) ?? 0,
+          width: num(spd.PackageWidth) ?? 0,
+          depth: num(spd.PackageDepth) ?? 0,
+        }
+      : null;
+    const empty =
+      !pkg || (pkg.lbs === 0 && pkg.oz === 0 && !pkg.length && !pkg.width && !pkg.depth);
+    const variations = (
+      ((item.Variations as Xml | undefined)?.Variation as Xml[] | undefined) ?? []
+    )
+      .map((v) => ({ sku: text(v.SKU) ?? '', price: num(v.StartPrice) }))
+      .filter((v) => v.sku);
+    listings.push({
+      itemId: String(item.ItemID ?? ''),
+      sku: text(item.SKU),
+      title: text(item.Title) ?? '',
+      descriptionHtml: typeof item.Description === 'string' ? item.Description : '',
+      price: num(item.StartPrice),
+      currency: text(item.Currency),
+      pictureUrls: (
+        ((item.PictureDetails as Xml | undefined)?.PictureURL as unknown[] | undefined) ?? []
+      )
+        .map((u) => text(u))
+        .filter((u): u is string => !!u),
+      package: empty ? null : pkg,
+      specifics,
+      variations,
+    });
+  }
+  const totalPages = Number(
+    text((root.PaginationResult as Xml | undefined)?.TotalNumberOfPages) ?? 1,
+  );
+  return { listings, totalPages: Number.isFinite(totalPages) ? totalPages : 1 };
+}
+
+/** The <Item> for ReviseFixedPriceItem. Exported for tests. */
+export function revisionXml(r: ContentRevision): string {
+  const t = (name: string, v: string | number, attrs = '') =>
+    `<${name}${attrs}>${xmlEscape(String(v))}</${name}>`;
+  const parts = [t('ItemID', r.itemId)];
+  if (r.title !== undefined) parts.push(t('Title', r.title));
+  if (r.descriptionHtml !== undefined) parts.push(t('Description', r.descriptionHtml));
+  if (r.price !== undefined) parts.push(t('StartPrice', r.price.toFixed(2)));
+  if (r.pictureUrls)
+    parts.push(
+      `<PictureDetails>${r.pictureUrls.map((u) => t('PictureURL', u)).join('')}</PictureDetails>`,
+    );
+  if (r.package) {
+    const p = r.package;
+    parts.push(
+      `<ShippingPackageDetails><MeasurementUnit>English</MeasurementUnit>` +
+        t('PackageDepth', p.depth, ' unit="in"') +
+        t('PackageLength', p.length, ' unit="in"') +
+        t('PackageWidth', p.width, ' unit="in"') +
+        t('WeightMajor', p.lbs, ' unit="lbs"') +
+        t('WeightMinor', p.oz, ' unit="oz"') +
+        `</ShippingPackageDetails>`,
+    );
+  }
+  if (r.itemSpecifics)
+    parts.push(
+      `<ItemSpecifics>${Object.entries(r.itemSpecifics)
+        .filter(([, vs]) => vs.length)
+        .map(
+          ([n, vs]) =>
+            `<NameValueList>${t('Name', n)}${vs.map((v) => t('Value', v)).join('')}</NameValueList>`,
+        )
+        .join('')}</ItemSpecifics>`,
+    );
+  return `<Item>${parts.join('')}</Item>`;
+}
+
+function warnings(root: Xml): string[] {
+  return ((root.Errors as Xml[] | undefined) ?? [])
+    .filter((e) => text(e.SeverityCode) === 'Warning')
+    .map((e) => text(e.LongMessage) ?? text(e.ShortMessage) ?? '')
+    .filter(Boolean);
 }
 
 /** Reasons a seller may give for ending a listing early. */
