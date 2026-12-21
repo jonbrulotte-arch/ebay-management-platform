@@ -10,9 +10,12 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@emp/auth": "workspace:*",
+    "@emp/core": "workspace:*",
     "@emp/db": "workspace:*",
     "@emp/ebay": "workspace:*",
     "@emp/ops": "workspace:*",
+    "@emp/salsify": "workspace:*",
     "drizzle-orm": "^0.45.4"
   }
 }

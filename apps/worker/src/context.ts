@@ -15,7 +15,12 @@ import {
   TradingClient,
 } from '@emp/ebay';
 import { GraphMailer } from '@emp/mail';
-import type { ListingCheckDeps, PerformanceDeps, StandingDeps } from '@emp/insights';
+import type {
+  DiscontinuedDeps,
+  ListingCheckDeps,
+  PerformanceDeps,
+  StandingDeps,
+} from '@emp/insights';
 import type { OfferDeps } from '@emp/offers';
 import type { OnboardingDeps } from '@emp/onboarding';
 import type { PayoutDeps } from '@emp/payouts';
@@ -36,6 +41,7 @@ export interface Context {
   offerDeps: () => OfferDeps;
   standingDeps: () => StandingDeps;
   performanceDeps: () => PerformanceDeps;
+  discontinuedDeps: () => DiscontinuedDeps;
   listingCheckDeps: () => ListingCheckDeps;
 }
 
@@ -114,6 +120,7 @@ export function createContext(env: Env = loadEnv()): Context {
         new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
       ),
     }),
+    discontinuedDeps: () => ({ db, inventory }),
     performanceDeps: () => ({
       db,
       analytics: new AnalyticsClient(

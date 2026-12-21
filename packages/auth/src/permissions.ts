@@ -20,6 +20,7 @@ export const PERMISSIONS = {
   'health.view': "See the account's seller level and not-as-described / not-received rates",
   'listings.view':
     'See listing checks (item specifics, photos, listings eBay ended) and listing performance',
+  'listings.end': 'End discontinued, out-of-stock listings on eBay',
   'alerts.view': 'See alerts',
   'alerts.manage': 'Acknowledge and close alerts, and choose who gets alert emails',
   'jobs.view': 'See scheduled jobs and their runs',
@@ -64,6 +65,7 @@ export const DEFAULT_ROLES: { name: string; description: string; permissions: Pe
       'offers.settings',
       'health.view',
       'listings.view',
+      'listings.end',
       'alerts.view',
       'alerts.manage',
       'jobs.view',

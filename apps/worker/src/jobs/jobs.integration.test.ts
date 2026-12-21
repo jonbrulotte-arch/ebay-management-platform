@@ -83,6 +83,9 @@ describe.skipIf(!url)('worker jobs (integration)', () => {
     standingDeps: () => {
       throw new Error('Seller standing is tested in packages/insights');
     },
+    discontinuedDeps: () => {
+      throw new Error('Discontinued listings are tested in packages/insights');
+    },
     performanceDeps: () => {
       throw new Error('Listing performance is tested in packages/insights');
     },

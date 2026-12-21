@@ -147,6 +147,15 @@ export function policiesClient() {
 }
 
 /** eBay Taxonomy API (category tree and suggestions) with the seller's token. */
+/** The Trading API client for the signed-in seller account. */
+export function tradingClient(): TradingClient {
+  const env = loadEnv();
+  return new TradingClient({
+    env: env.EBAY_ENV,
+    getAccessToken: () => getUserAccessToken(tokenStore(), ebayOAuth()),
+  });
+}
+
 export function taxonomyClient() {
   return new TaxonomyClient(userRest());
 }

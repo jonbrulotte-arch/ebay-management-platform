@@ -1,9 +1,21 @@
 /** Listing checks and seller standing against a database (TEST_DATABASE_URL). */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { alert, createDb, ebayListing, listingCheck, listingDetail, type Db } from '@emp/db';
+import { eq } from 'drizzle-orm';
+import {
+  alert,
+  auditEvent,
+  createDb,
+  discontinuedListing,
+  ebayListing,
+  listingCheck,
+  listingDetail,
+  salsifyProduct,
+  type Db,
+} from '@emp/db';
 import { freshTestDatabase } from '@emp/db/testing';
 import { TradingApiError, type ItemDetail, type StandardsProfile } from '@emp/ebay';
 import { checkSummary, listChecks, listingChecksJob } from './listingChecks';
+import { discontinuedCounts, endDiscontinued, refreshDiscontinued } from './discontinued';
 import { listingPerformance, refreshListingTraffic } from './performance';
 import { latestStanding, refreshStanding } from './standing';
 
@@ -203,5 +215,83 @@ describe.skipIf(!base)('insights (integration)', () => {
     expect(p.rows.find((x) => x.itemId === '2')!.segments).toEqual(['not-seen']);
     expect(p.totals.views).toBe(40);
     expect(p.previousTotals.views).toBe(100);
+  });
+
+  it('lists discontinued listings with no stock and ends the ticked ones', async () => {
+    await db.insert(ebayListing).values([
+      { itemId: '51', sku: 'D-1', title: 'Old wrench' },
+      { itemId: '52', sku: 'D-2', title: 'Old socket' },
+      { itemId: '53', sku: null, variationSkus: ['V-1', 'V-2'], title: 'Gloves' },
+      { itemId: '54', sku: 'D-4', title: 'Old hammer' },
+    ]);
+    const product = (id: string, status = 'Discontinued') => ({
+      salsifyId: id,
+      raw: {
+        'salsify:id': id,
+        'Part Number': id,
+        'eBay Status': 'Active',
+        'Inventory Status': ['Case Pack Program', status],
+      },
+    });
+    await db
+      .insert(salsifyProduct)
+      .values([
+        product('D-1'),
+        product('D-2'),
+        product('V-1'),
+        product('V-2', 'Active'),
+        product('D-4'),
+      ]);
+    const counts = await refreshDiscontinued({
+      db,
+      inventory: {
+        stock: async (parts) =>
+          new Map(parts.map((p) => [p.toUpperCase(), { free: p === 'D-2' ? 7 : 0 }])),
+      },
+    });
+    expect(counts).toEqual({ ready: 2, 'in-stock': 1, 'cannot-end': 1 });
+    expect((await db.select().from(alert)).find((a) => a.key === 'discontinued:ready')?.title).toBe(
+      '2 discontinued listings are out of stock and ready to end',
+    );
+
+    const r = await endDiscontinued(
+      {
+        db,
+        trading: {
+          endItems: async (items) =>
+            items.map((i) => ({
+              itemId: i.itemId,
+              ended: i.itemId === '51',
+              endTime: null,
+              error: i.itemId === '51' ? null : '[17] Not allowed',
+            })),
+        },
+      },
+      ['51', '52', '54'],
+      1,
+    );
+    expect(r).toEqual({
+      ended: 1,
+      failed: [{ itemId: '54', error: '[17] Not allowed' }],
+      skipped: 1,
+    });
+    expect(await discontinuedCounts(db)).toEqual({
+      ready: 1,
+      'in-stock': 1,
+      'cannot-end': 1,
+      ended: 1,
+    });
+    const [l51] = await db.select().from(ebayListing).where(eq(ebayListing.itemId, '51'));
+    expect(l51?.active).toBe(false);
+    const [d54] = await db
+      .select()
+      .from(discontinuedListing)
+      .where(eq(discontinuedListing.itemId, '54'));
+    expect(d54?.note).toBe('Last try failed: [17] Not allowed');
+    const [ev] = await db.select().from(auditEvent);
+    expect(ev).toMatchObject({ action: 'listings.end-discontinued', userId: 1 });
+    expect((await db.select().from(alert)).find((a) => a.key === 'discontinued:ready')?.title).toBe(
+      '1 discontinued listing is out of stock and ready to end',
+    );
   });
 });

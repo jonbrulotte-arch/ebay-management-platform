@@ -509,3 +509,30 @@ export const listingTraffic = pgTable(
   },
   (t) => [uniqueIndex('listing_traffic_item_period_idx').on(t.itemId, t.period)],
 );
+
+/**
+ * Live listings whose products are discontinued in Salsify: the approval list for ending them.
+ * Rebuilt daily; ended rows are kept as history.
+ */
+export const discontinuedListing = pgTable(
+  'discontinued_listing',
+  {
+    itemId: text('item_id').primaryKey(),
+    sku: text('sku'),
+    title: text('title').notNull(),
+    /** The discontinued products' part numbers on this listing. */
+    partNumbers: text('part_numbers').array().notNull().default([]),
+    ebayQuantity: integer('ebay_quantity'),
+    /** Free warehouse stock of those products; null when it could not be read. */
+    freeStock: integer('free_stock'),
+    // ready | in-stock | cannot-end | ended
+    status: text('status').notNull(),
+    /** Why it can't be ended here, or eBay's error from the last attempt. */
+    note: text('note'),
+    firstSeenAt: ts('first_seen_at').notNull().defaultNow(),
+    checkedAt: ts('checked_at').notNull().defaultNow(),
+    endedAt: ts('ended_at'),
+    endedBy: integer('ended_by'),
+  },
+  (t) => [index('discontinued_listing_status_idx').on(t.status)],
+);

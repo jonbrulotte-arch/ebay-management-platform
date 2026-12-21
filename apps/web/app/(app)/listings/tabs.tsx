@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 const TABS = [
   { href: '/listings', label: 'Problems' },
   { href: '/listings/performance', label: 'Performance' },
+  { href: '/listings/discontinued', label: 'Discontinued' },
 ];
 
 /** The Listings section's tabs. */

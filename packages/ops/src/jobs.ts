@@ -60,6 +60,15 @@ export const JOBS = {
     description: 'Compares Salsify with eBay after both syncs.',
     manual: true,
   },
+  discontinued: {
+    name: 'discontinued',
+    cron: '50 3 * * *',
+    label: 'Discontinued listings',
+    schedule: 'Daily, 3:50 AM',
+    description:
+      'Lists live listings discontinued in Salsify, with free stock, for approval to end.',
+    manual: true,
+  },
   deletionNotices: {
     name: 'ebay-deletion-notices',
     cron: '7 * * * *',

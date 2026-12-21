@@ -71,6 +71,13 @@
       "when": 1797886909931,
       "tag": "0009_listing_traffic",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797887151593,
+      "tag": "0010_discontinued_listing",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,9 @@
-import { listingChecksJob, refreshListingTraffic, refreshStanding } from '@emp/insights';
+import {
+  listingChecksJob,
+  refreshDiscontinued,
+  refreshListingTraffic,
+  refreshStanding,
+} from '@emp/insights';
 import type { Context } from '../context';
 import { log } from '../log';
 
@@ -20,5 +25,12 @@ export async function listingChecksWorkerJob(ctx: Context) {
 export async function listingPerformanceJob(ctx: Context) {
   const r = await refreshListingTraffic(ctx.performanceDeps());
   log('info', 'listing traffic read', r);
+  return r;
+}
+
+/** Daily, after the Salsify ↔ eBay check: the discontinued listings approval list. */
+export async function discontinuedJob(ctx: Context) {
+  const r = await refreshDiscontinued(ctx.discontinuedDeps());
+  log('info', 'discontinued listings checked', r);
   return r;
 }
