@@ -19,6 +19,7 @@ import {
   listingPerformanceJob,
   returnsJob,
   sellerStandingJob,
+  weeklyEmailJob,
 } from './jobs/insights';
 import { syncEbayListings } from './jobs/syncEbayListings';
 import { pullDeletionNotices } from './jobs/pullDeletionNotices';
@@ -59,6 +60,7 @@ const handlers: Record<string, () => Promise<unknown>> = {
   [JOBS.offers.name]: () => offersJob(ctx),
   [JOBS.alertsEmail.name]: () => alertsEmailJob(ctx),
   [JOBS.offerResults.name]: () => offerResultsJob(ctx),
+  [JOBS.weeklyEmail.name]: () => weeklyEmailJob(ctx),
   [JOBS.sellerStanding.name]: () => sellerStandingJob(ctx),
   [JOBS.listingChecks.name]: () => listingChecksWorkerJob(ctx),
   [JOBS.listingPerformance.name]: () => listingPerformanceJob(ctx),

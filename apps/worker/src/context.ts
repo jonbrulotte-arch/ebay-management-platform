@@ -25,6 +25,7 @@ import type {
   PerformanceDeps,
   ReturnsDeps,
   StandingDeps,
+  WeeklyDeps,
 } from '@emp/insights';
 import type { OfferDeps, OfferResultsDeps } from '@emp/offers';
 import type { OnboardingDeps } from '@emp/onboarding';
@@ -50,6 +51,7 @@ export interface Context {
   discontinuedDeps: () => DiscontinuedDeps;
   returnsDeps: () => ReturnsDeps;
   competitorDeps: () => CompetitorDeps;
+  weeklyDeps: () => WeeklyDeps;
   listingCheckDeps: () => ListingCheckDeps;
 }
 
@@ -135,6 +137,28 @@ export function createContext(env: Env = loadEnv()): Context {
       ),
     }),
     discontinuedDeps: () => ({ db, inventory }),
+    weeklyDeps: () => {
+      const rest = new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken });
+      const mail =
+        env.MS_GRAPH_TENANT_ID &&
+        env.MS_GRAPH_CLIENT_ID &&
+        env.MS_GRAPH_CLIENT_SECRET &&
+        env.MAIL_FROM
+          ? new GraphMailer({
+              tenantId: env.MS_GRAPH_TENANT_ID,
+              clientId: env.MS_GRAPH_CLIENT_ID,
+              clientSecret: env.MS_GRAPH_CLIENT_SECRET,
+              sender: env.MAIL_FROM,
+            })
+          : null;
+      return {
+        db,
+        fulfillment: new FulfillmentClient(rest),
+        analytics: new AnalyticsClient(rest),
+        send: mail ? (m) => mail.send(m) : null,
+        baseUrl: env.APP_BASE_URL.replace(/\/$/, ''),
+      };
+    },
     competitorDeps: () => ({
       db,
       browse: new BrowseClient(

@@ -19,6 +19,7 @@ import { discontinuedCounts, endDiscontinued, refreshDiscontinued } from './disc
 import { listingPerformance, refreshListingTraffic } from './performance';
 import { listCases, listReturns, refreshReturns, returnReasons, returnsSummary } from './returns';
 import { latestStanding, refreshStanding } from './standing';
+import { runWeeklyEmail, saveWeeklySettings } from './weekly';
 
 const base = process.env.TEST_DATABASE_URL;
 
@@ -385,5 +386,61 @@ describe.skipIf(!base)('insights (integration)', () => {
       last30: 2,
       cases30: 1,
     });
+  });
+
+  it('sends the weekly email once, on the set day and hour', async () => {
+    const sent: { to: string[]; subject: string; html: string }[] = [];
+    let now = new Date('2026-12-21T11:30:00Z'); // Monday 6:30 AM Eastern
+    const deps = {
+      db,
+      now: () => now,
+      baseUrl: 'https://emp.example.com',
+      send: async (m: { to: string[]; subject: string; html: string }) => {
+        sent.push(m);
+      },
+      fulfillment: {
+        searchOrders: async () => [
+          {
+            orderId: 'o1',
+            creationDate: '2026-12-15T15:00:00Z',
+            lineItems: [
+              {
+                lineItemId: 'l1',
+                legacyItemId: '1',
+                sku: 'A',
+                title: 'Wrench <b>',
+                quantity: 2,
+                lineItemCost: { value: '30.00', currency: 'USD' },
+              },
+            ],
+          },
+        ],
+      },
+      analytics: {
+        storeTraffic: async () => {
+          throw new Error('traffic down');
+        },
+      },
+    };
+    await saveWeeklySettings(db, {
+      enabled: true,
+      recipients: ['boss@example.com'],
+      day: 1,
+      hour: 7,
+    });
+    expect(await runWeeklyEmail(deps)).toEqual({ status: 'not-due' });
+    now = new Date('2026-12-21T12:05:00Z'); // 7:05 AM
+    expect(await runWeeklyEmail(deps)).toMatchObject({
+      status: 'sent',
+      recipients: 1,
+      week: '2026-12-14',
+    });
+    expect(await runWeeklyEmail(deps)).toEqual({ status: 'already-sent' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.subject).toBe('eBay weekly report: Dec 14 – Dec 20');
+    expect(sent[0]!.html).toContain('Wrench &lt;b&gt; (A)');
+    expect(sent[0]!.html).toContain('$30.00');
+    expect(sent[0]!.html).not.toContain('Traffic');
+    expect(sent[0]!.html).toContain('Open cases');
   });
 });

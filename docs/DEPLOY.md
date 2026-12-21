@@ -737,6 +737,17 @@ cheapest** and **No other sellers**. A very large gap often means eBay matched a
 checks job, so the watch fills in as that job reads listings. Permission `competitors.view`
 (Managers and Viewers).
 
+### Weekly report email
+
+Every Monday at 7 AM Eastern the platform emails a summary of the previous Monday to Sunday: sales
+(orders, units, revenue) and store traffic (impressions, views) against the week before, best
+sellers, account standing, returns and cases opened, Send Offers results, listing problems and
+open alerts, with links back to the pages. Change the day, time and recipients, or turn it off, in
+**Alerts → Email settings → Weekly report**; with no recipients of its own it goes to the alert
+recipients. **Send last week's report to me now** shows what it looks like. It needs the same
+Microsoft Graph mail settings as the alert emails, and each week is sent once even if the worker
+restarts.
+
 ### Send Offers
 
 **Send Offers** lists the listings where eBay says buyers are interested (watching or with the

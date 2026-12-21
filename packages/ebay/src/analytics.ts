@@ -218,6 +218,25 @@ export class AnalyticsClient {
     return parseServiceMetric(type, body);
   }
 
+  /** Store-wide totals for a date range (YYYY-MM-DD, at most 90 days), summed over the days. */
+  async storeTraffic(
+    from: string,
+    to: string,
+    metrics: readonly TrafficMetric[] = TRAFFIC_METRICS,
+    marketplaceId = 'EBAY_US',
+  ): Promise<Partial<Record<TrafficMetric, number>>> {
+    const body = await this.rest.getOptional('api', '/sell/analytics/v1/traffic_report', {
+      dimension: 'DAY',
+      metric: metrics.join(','),
+      filter: `marketplace_ids:{${marketplaceId}},date_range:[${ymd(from)}..${ymd(to)}]`,
+    });
+    const out: Partial<Record<TrafficMetric, number>> = {};
+    for (const row of parseTrafficReport(body, metrics).rows)
+      for (const [k, v] of Object.entries(row.metrics))
+        out[k as TrafficMetric] = (out[k as TrafficMetric] ?? 0) + (v ?? 0);
+    return out;
+  }
+
   /**
    * Traffic per listing for a date range (YYYY-MM-DD, at most 90 days), for up to 200 listings.
    */

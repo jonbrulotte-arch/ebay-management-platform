@@ -175,6 +175,15 @@ export const JOBS = {
     manual: true,
     usesEbay: true,
   },
+  weeklyEmail: {
+    name: 'weekly-email',
+    cron: '7 * * * *',
+    label: 'Weekly report email',
+    schedule: 'Hourly (sends on the day and hour set in Alerts → Email settings)',
+    description: 'Emails last week’s sales, traffic, returns, offers and alerts once a week.',
+    manual: false,
+    usesEbay: true,
+  },
   alertsEmail: {
     name: 'alerts-email',
     cron: '*/10 * * * *',

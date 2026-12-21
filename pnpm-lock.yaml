@@ -271,6 +271,9 @@ importers:
       '@emp/ebay':
         specifier: workspace:*
         version: link:../ebay
+      '@emp/mail':
+        specifier: workspace:*
+        version: link:../mail
       '@emp/ops':
         specifier: workspace:*
         version: link:../ops

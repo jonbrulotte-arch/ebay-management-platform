@@ -5,6 +5,7 @@ import {
   refreshListingTraffic,
   refreshReturns,
   refreshStanding,
+  runWeeklyEmail,
 } from '@emp/insights';
 import type { Context } from '../context';
 import { log } from '../log';
@@ -49,4 +50,12 @@ export async function competitorPricesJob(ctx: Context) {
   const r = await refreshCompetitorPrices(ctx.competitorDeps());
   log('info', 'competitor prices checked', r);
   return r;
+}
+
+/** Hourly: the weekly report email, once a week on the set day and hour. */
+export async function weeklyEmailJob(ctx: Context) {
+  const r = await runWeeklyEmail(ctx.weeklyDeps());
+  if (r.status === 'sent')
+    log('info', 'weekly report sent', { recipients: r.recipients, week: r.week });
+  return r.status;
 }

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { vi } from 'vitest';
+import { EbayRestClient } from './rest';
 import {
+  AnalyticsClient,
   metricNumber,
   parseServiceMetric,
   parseStandardsProfiles,
@@ -110,5 +113,41 @@ describe('parseTrafficReport', () => {
     expect(r.rows).toEqual([
       { listingId: '1234', metrics: { LISTING_VIEWS_TOTAL: 40, TRANSACTION: null } },
     ]);
+  });
+});
+
+describe('AnalyticsClient.storeTraffic', () => {
+  it('sums the days of a DAY report', async () => {
+    const f = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          header: { metrics: [{ key: 'LISTING_VIEWS_TOTAL' }, { key: 'TRANSACTION' }] },
+          records: [
+            {
+              dimensionValues: [{ value: '20261214' }],
+              metricValues: [{ value: 10 }, { value: 1 }],
+            },
+            {
+              dimensionValues: [{ value: '20261215' }],
+              metricValues: [{ value: 5 }, { value: 2 }],
+            },
+          ],
+        }),
+      ),
+    );
+    const a = new AnalyticsClient(
+      new EbayRestClient({ env: 'production', getAccessToken: async () => 't', fetch: f }),
+    );
+    expect(
+      await a.storeTraffic('2026-12-14', '2026-12-20', ['LISTING_VIEWS_TOTAL', 'TRANSACTION']),
+    ).toEqual({
+      LISTING_VIEWS_TOTAL: 15,
+      TRANSACTION: 3,
+    });
+    const url = new URL(String(f.mock.calls[0]![0]));
+    expect(url.searchParams.get('dimension')).toBe('DAY');
+    expect(url.searchParams.get('filter')).toBe(
+      'marketplace_ids:{EBAY_US},date_range:[20261214..20261220]',
+    );
   });
 });

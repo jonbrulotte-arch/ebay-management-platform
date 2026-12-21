@@ -86,6 +86,9 @@ describe.skipIf(!url)('worker jobs (integration)', () => {
     standingDeps: () => {
       throw new Error('Seller standing is tested in packages/insights');
     },
+    weeklyDeps: () => {
+      throw new Error('The weekly email is tested in packages/insights');
+    },
     competitorDeps: () => {
       throw new Error('Competitor prices are tested in packages/insights');
     },

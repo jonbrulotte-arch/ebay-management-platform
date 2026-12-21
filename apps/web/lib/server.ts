@@ -5,6 +5,7 @@ import { loadEnv, requireEnv } from '@emp/config';
 import { createDb, DbTokenStore } from '@emp/db';
 import {
   AccountClient,
+  AnalyticsClient,
   EbayOAuth,
   EbayRestClient,
   FinancesClient,
@@ -15,6 +16,7 @@ import {
   TaxonomyClient,
   TradingClient,
 } from '@emp/ebay';
+import type { WeeklyDeps } from '@emp/insights';
 import type { OfferDeps } from '@emp/offers';
 import type { InventoryReader, OnboardingDeps } from '@emp/onboarding';
 import { SalsifyClient } from '@emp/salsify';
@@ -147,6 +149,18 @@ export function policiesClient() {
 }
 
 /** eBay Taxonomy API (category tree and suggestions) with the seller's token. */
+/** What the weekly report email needs, for "send it now". */
+export function weeklyDeps(): WeeklyDeps {
+  const m = mailer();
+  return {
+    db: db(),
+    fulfillment: new FulfillmentClient(userRest()),
+    analytics: new AnalyticsClient(userRest()),
+    send: m ? (msg) => m.send(msg) : null,
+    baseUrl: loadEnv().APP_BASE_URL.replace(/\/$/, ''),
+  };
+}
+
 /** The Trading API client for the signed-in seller account. */
 export function tradingClient(): TradingClient {
   const env = loadEnv();
