@@ -1,9 +1,26 @@
+# Everything not listed here is copied into the image (Dockerfile: COPY . .), so list anything
+# local, generated or secret. Patterns match from the top folder only unless they start with **/.
+
+# Installed and built on the server, not by the build
 **/node_modules
 **/.next
-.git
+**/.pnpm-store
+**/*.tsbuildinfo
 out
 coverage
-.env
-.env.*
-!.env.example
-deploy/.env
+.git
+
+# Secrets: never in an image
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+**/.dev.vars
+apps/relay/.wrangler
+
+# The deploy script's own files
+deploy/logs
+deploy/.deploy-state
+deploy/.deploy.lock
+backups
+**/*.log
