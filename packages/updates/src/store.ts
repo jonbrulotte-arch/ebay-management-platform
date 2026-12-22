@@ -27,6 +27,7 @@ import {
   compareVariationPrices,
   FIELD_LABELS,
   hashOf,
+  imagesHash,
   MAPPING_PROPERTIES,
   mapContent,
   normalizeUpdateSettings,
@@ -489,7 +490,8 @@ export async function sendQueuedChanges(deps: UpdatesDeps): Promise<SendResult> 
       })),
     );
     for (const c of changes)
-      if (c.field === 'images') await setBaseline(db, itemId, 'images', c.proposedHash, now);
+      if (c.field === 'images')
+        await setBaseline(db, itemId, 'images', imagesHash((c.proposed as ImagesValue).urls), now);
     if (rev.title || rev.price !== undefined)
       await db
         .update(ebayListing)

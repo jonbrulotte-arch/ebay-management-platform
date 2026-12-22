@@ -1,4 +1,5 @@
 /** Listing updates against a database (TEST_DATABASE_URL). */
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   alert,
@@ -27,7 +28,7 @@ import {
   unknownProperties,
   type UpdatesDeps,
 } from './store';
-import { normalizeUpdateSettings } from './compare';
+import { hashOf, normalizeUpdateSettings } from './compare';
 
 const base = process.env.TEST_DATABASE_URL;
 
@@ -299,4 +300,90 @@ describe.skipIf(!base)('listing updates (integration)', () => {
     expect(row('package').note).toBe('Not sent: a value is missing');
     expect(await previewMapping(db, 'nothing', settings)).toBeNull();
   });
+
+  it('does not flag photos again after they were sent', async () => {
+    await saveUpdateSettings(db, normalizeUpdateSettings({}));
+    const pics = ['https://images.salsify.com/p1.jpg', 'https://images.salsify.com/p2.jpg'];
+    await db.insert(salsifyProduct).values([
+      { salsifyId: 'PIC-1', raw: product('PIC-1', { 'Marketplace Image URLs': pics }) },
+      { salsifyId: 'PIC-2', raw: product('PIC-2', { 'Marketplace Image URLs': pics }) },
+    ]);
+    const sent = await sendFirst('PIC-1', 'picX');
+    const item = (id: string, count: number): ListingContent => ({
+      itemId: id,
+      sku: id === 'picX' ? 'PIC-1' : 'PIC-2',
+      title: '',
+      descriptionHtml: '',
+      price: null,
+      currency: 'USD',
+      // eBay re-hosts the photos under its own URLs.
+      pictureUrls: Array.from({ length: count }, (_, i) => `https://i.ebayimg.com/${id}/${i}.jpg`),
+      package: null,
+      specifics: {},
+      variations: [],
+    });
+    expect(sent).toBe(true);
+
+    // PIC-2 was sent by an earlier release, which saved the baseline the old way.
+    await db
+      .insert(contentBaseline)
+      .values({ itemId: 'picY', field: 'images', hash: hashOf({ urls: pics }) });
+
+    live = [item('picX', 2), item('picY', 2)];
+    await refreshContentChanges(deps());
+    const photos = await listChanges(db, {
+      statuses: ['pending', 'failed', 'skipped', 'queued'],
+      field: 'images',
+    });
+    expect(photos.rows.map((r) => r.itemId)).toEqual([]);
+    // The old-style baseline is rewritten, so it keeps matching.
+    const [y] = await db.select().from(contentBaseline).where(eq(contentBaseline.itemId, 'picY'));
+    expect(y!.hash).not.toBe(hashOf({ urls: pics }));
+    await refreshContentChanges(deps());
+    expect((await listChanges(db, { statuses: ['pending'], field: 'images' })).rows).toHaveLength(
+      0,
+    );
+
+    // A new photo in Salsify is still noticed.
+    await db
+      .update(salsifyProduct)
+      .set({
+        raw: product('PIC-2', {
+          'Marketplace Image URLs': [...pics, 'https://images.salsify.com/p3.jpg'],
+        }),
+      })
+      .where(eq(salsifyProduct.salsifyId, 'PIC-2'));
+    await refreshContentChanges(deps());
+    expect(
+      (await listChanges(db, { statuses: ['pending'], field: 'images' })).rows.map((r) => r.itemId),
+    ).toEqual(['picY']);
+  });
+
+  /** Find a listing's photo change from eBay's first look, and send it. */
+  async function sendFirst(sku: string, itemId: string): Promise<boolean> {
+    refuse = new Set();
+    live = [
+      {
+        itemId,
+        sku,
+        title: '',
+        descriptionHtml: '',
+        price: null,
+        currency: 'USD',
+        pictureUrls: ['https://i.ebayimg.com/old.jpg'], // 1 photo on eBay, 2 in Salsify
+        package: null,
+        specifics: {},
+        variations: [],
+      },
+    ];
+    await refreshContentChanges(deps());
+    const { rows } = await listChanges(db, { statuses: ['pending'], field: 'images' });
+    const mine = rows.filter((r) => r.itemId === itemId);
+    if (mine.length !== 1) return false;
+    await queueChanges(db, [mine[0]!.id], userId);
+    const r = await sendQueuedChanges(deps());
+    return (
+      r.failed === 0 && revised.some((x) => x.itemId === itemId && x.pictureUrls?.length === 2)
+    );
+  }
 });

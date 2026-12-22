@@ -188,6 +188,16 @@ export interface Diff {
 export const hashOf = (v: unknown) =>
   createHash('sha256').update(canonicalJson(v)).digest('hex').slice(0, 32);
 
+/** The fingerprint of a photo set, recorded as the listing's photos baseline. */
+export const imagesHash = (urls: string[]) => hashOf(urls);
+
+/**
+ * Whether a recorded baseline is this photo set. Baselines written when a change was sent used to
+ * be the fingerprint of the change ({ urls }) instead; those still count, and are rewritten.
+ */
+export const isImagesBaseline = (baseline: string, urls: string[]) =>
+  baseline === imagesHash(urls) || baseline === hashOf({ urls } satisfies ImagesValue);
+
 const ENTITIES: Record<string, string> = {
   amp: '&',
   lt: '<',
@@ -400,10 +410,10 @@ export function compareSingle(live: ListingContent, raw: Raw, ctx: CompareContex
   if (on.images && urls.length) {
     // eBay keeps its own copies of photos, so its URLs never match Salsify's. Compare with the
     // Salsify photos last known to be on the listing; the first time, by count.
-    const hash = hashOf(urls);
+    const hash = imagesHash(urls);
     const changed =
       ctx.imageBaseline != null
-        ? ctx.imageBaseline !== hash
+        ? !isImagesBaseline(ctx.imageBaseline, urls)
         : live.pictureUrls.length !== urls.length;
     if (changed)
       diffs.push({
