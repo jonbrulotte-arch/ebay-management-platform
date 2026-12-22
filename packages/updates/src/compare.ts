@@ -281,12 +281,12 @@ export function salsifyImages(raw: Raw, m: FieldMapping = DEFAULT_MAPPING): stri
   return urls.slice(0, EBAY_LIMITS.pictures);
 }
 
-const samePackage = (a: PackageDetails | null, b: PackageDetails) =>
-  !!a &&
-  a.lbs * 16 + a.oz === b.lbs * 16 + b.oz &&
-  a.length === b.length &&
-  a.width === b.width &&
-  a.depth === b.depth;
+/** The sides, longest first: eBay may store them in another order than they were sent. */
+const sides = (p: PackageDetails) => [p.length, p.width, p.depth].sort((x, y) => y - x);
+
+/** Same weight and the same three sides, in any order. */
+export const samePackage = (a: PackageDetails | null, b: PackageDetails) =>
+  !!a && a.lbs * 16 + a.oz === b.lbs * 16 + b.oz && sides(a).every((v, i) => v === sides(b)[i]);
 
 export function packageLabel(p: PackageDetails | null | undefined): string {
   if (!p) return 'Not set';

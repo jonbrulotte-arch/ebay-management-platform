@@ -6,10 +6,17 @@ import {
   contentChange,
   contentUpdateLog,
   ebayListing,
+  listingDetail,
   salsifyProduct,
   type Db,
 } from '@emp/db';
-import type { ContentRevision, ListingContent, TradingClient } from '@emp/ebay';
+import {
+  TradingApiError,
+  type ContentRevision,
+  type ItemDetail,
+  type ListingContent,
+  type TradingClient,
+} from '@emp/ebay';
 import {
   getOnboardingSettings,
   list,
@@ -43,6 +50,12 @@ import {
 } from './compare';
 
 const SETTINGS_KEY = 'listing-updates';
+/**
+ * eBay's bulk read (GetSellerList) may leave out item specifics. A country difference found without
+ * them is confirmed with GetItem first; at most this many a run, to stay well inside eBay's daily
+ * call limit (the rest are confirmed on later runs).
+ */
+export const COUNTRY_CONFIRMS_PER_RUN = 1500;
 export const UPDATES_PATH = '/listings/updates';
 
 export interface UpdatesDeps {
@@ -126,6 +139,10 @@ export interface RefreshResult {
   matched: number;
   waiting: number;
   byField: Partial<Record<UpdateField, number>>;
+  /** Country differences checked with GetItem this run. */
+  countryConfirmed: number;
+  /** Country differences left for a later run (over the per-run limit, or GetItem failed). */
+  countryDeferred: number;
 }
 
 /**
@@ -153,9 +170,17 @@ export async function refreshContentChanges(deps: UpdatesDeps): Promise<RefreshR
     ).map((b) => [b.itemId, b.hash]),
   );
 
+  const stored = await storedSpecifics(
+    db,
+    live.filter((l) => !Object.keys(l.specifics).length).map((l) => l.itemId),
+  );
+  let confirms = COUNTRY_CONFIRMS_PER_RUN;
+
   const found: { live: ListingContent; diff: Diff }[] = [];
   const inStep: { itemId: string; hash: string }[] = [];
   let matched = 0;
+  let countryConfirmed = 0;
+  let countryDeferred = 0;
   for (const l of live) {
     if (l.variations.length) {
       const diffs = compareVariationPrices(l, (s) => bySku.get(s.trim().toUpperCase()), settings);
@@ -166,11 +191,37 @@ export async function refreshContentChanges(deps: UpdatesDeps): Promise<RefreshR
     const raw = (l.sku && bySku.get(l.sku.trim().toUpperCase())) || byEbayId.get(l.itemId);
     if (!raw) continue;
     matched++;
-    const r = compareSingle(l, raw, {
+    const cctx = {
       settings,
       map: { settings: onboarding, related },
       imageBaseline: baselines.get(l.itemId) ?? null,
-    });
+    };
+    // Without specifics from the bulk read, start from the ones last read with GetItem.
+    const fromBulk = Object.keys(l.specifics).length > 0;
+    let r = compareSingle(
+      fromBulk ? l : { ...l, specifics: stored.get(l.itemId) ?? {} },
+      raw,
+      cctx,
+    );
+    if (!fromBulk && r.diffs.some((d) => d.field === 'country')) {
+      // Confirm with eBay before calling it a difference.
+      let fresh: ItemDetail | null = null;
+      if (confirms > 0) {
+        confirms--;
+        try {
+          fresh = await deps.trading.getItemDetail(l.itemId);
+          await saveDetail(db, fresh, now);
+          countryConfirmed++;
+        } catch (e) {
+          if (!(e instanceof TradingApiError)) throw e;
+        }
+      }
+      if (fresh) r = compareSingle({ ...l, specifics: fresh.specifics }, raw, cctx);
+      else {
+        countryDeferred++;
+        r = { ...r, diffs: r.diffs.filter((d) => d.field !== 'country') };
+      }
+    }
     for (const diff of r.diffs) found.push({ live: l, diff });
     if (r.imagesInStep && baselines.get(l.itemId) !== r.imagesInStep)
       inStep.push({ itemId: l.itemId, hash: r.imagesInStep });
@@ -223,7 +274,51 @@ export async function refreshContentChanges(deps: UpdatesDeps): Promise<RefreshR
   await syncUpdateAlerts(db);
   const byField: Partial<Record<UpdateField, number>> = {};
   for (const f of found) byField[f.diff.field] = (byField[f.diff.field] ?? 0) + 1;
-  return { listings: live.length, matched, waiting: found.length, byField };
+  return {
+    listings: live.length,
+    matched,
+    waiting: found.length,
+    byField,
+    countryConfirmed,
+    countryDeferred,
+  };
+}
+
+/** Item specifics last read with GetItem (by the listing checks or here), per listing. */
+async function storedSpecifics(db: Db, itemIds: string[]) {
+  const out = new Map<string, Record<string, string[]>>();
+  for (let i = 0; i < itemIds.length; i += 1000) {
+    const rows = await db
+      .select({ itemId: listingDetail.itemId, specifics: listingDetail.specifics })
+      .from(listingDetail)
+      .where(inArray(listingDetail.itemId, itemIds.slice(i, i + 1000)));
+    for (const r of rows) out.set(r.itemId, (r.specifics ?? {}) as Record<string, string[]>);
+  }
+  return out;
+}
+
+/** Keep what GetItem read, as the listing checks do. */
+async function saveDetail(db: Db, d: ItemDetail, at: Date) {
+  const row = {
+    sku: d.sku,
+    title: d.title,
+    categoryId: d.categoryId,
+    conditionId: d.conditionId,
+    listingStatus: d.listingStatus,
+    specifics: d.specifics,
+    pictureCount: d.pictureCount,
+    watchCount: d.watchCount,
+    upc: d.upc,
+    ean: d.ean,
+    mpn: d.mpn,
+    brand: d.brand,
+    error: null,
+    fetchedAt: at,
+  };
+  await db
+    .insert(listingDetail)
+    .values({ itemId: d.itemId, ...row })
+    .onConflictDoUpdate({ target: listingDetail.itemId, set: row });
 }
 
 async function setBaseline(db: Db, itemId: string, field: string, hash: string, at: Date) {
@@ -489,6 +584,12 @@ export async function sendQueuedChanges(deps: UpdatesDeps): Promise<SendResult> 
         sentAt: now,
       })),
     );
+    // The specifics just sent are what eBay has now.
+    if (rev.itemSpecifics)
+      await db
+        .update(listingDetail)
+        .set({ specifics: rev.itemSpecifics, fetchedAt: now })
+        .where(eq(listingDetail.itemId, itemId));
     for (const c of changes)
       if (c.field === 'images')
         await setBaseline(db, itemId, 'images', imagesHash((c.proposed as ImagesValue).urls), now);

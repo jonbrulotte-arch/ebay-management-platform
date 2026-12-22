@@ -743,14 +743,14 @@ checks job, so the watch fills in as that job reads listings. Permission `compet
 Salsify sync), the **Listing updates check** reads every active listing from eBay and compares it
 with its Salsify product (matched by Part Number = SKU, else by eBay ID). The default mapping:
 
-| Field             | From Salsify                                                               | Compared with eBay                                                                              |
-| ----------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Title             | eBay Item Title (empty: Brand + Item Name + Part Number, as in Onboarding) | exact text                                                                                      |
-| Description       | the Onboarding description template                                        | its words (markup ignored)                                                                      |
-| Price             | eBay Price, only when eBay: Price Ready is Yes                             | to the cent; variations per SKU                                                                 |
-| Package           | Shipping Weight (Pounds) / Length / Width / Height (Inches)                | weight rounded up to the ounce, sides to whole inches                                           |
-| Country of origin | Country of Origin                                                          | the Country/Region of Manufacture (or Country of Origin) item specific                          |
-| Photos            | Marketplace Image URLs                                                     | eBay re-hosts photos, so the first check compares the count, then whether Salsify's set changed |
+| Field             | From Salsify                                                               | Compared with eBay                                                                                                                                                                  |
+| ----------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Title             | eBay Item Title (empty: Brand + Item Name + Part Number, as in Onboarding) | exact text                                                                                                                                                                          |
+| Description       | the Onboarding description template                                        | its words (markup ignored)                                                                                                                                                          |
+| Price             | eBay Price, only when eBay: Price Ready is Yes                             | to the cent; variations per SKU                                                                                                                                                     |
+| Package           | Shipping Weight (Pounds) / Length / Width / Height (Inches)                | weight rounded up to the ounce, sides to whole inches, in any order (eBay may reorder them)                                                                                         |
+| Country of origin | Country of Origin                                                          | the Country/Region of Manufacture (or Country of Origin) item specific, as last read with GetItem; a difference is confirmed with GetItem (up to 1,500 a night) before it is listed |
+| Photos            | Marketplace Image URLs                                                     | eBay re-hosts photos, so the first check compares the count, then whether Salsify's set changed                                                                                     |
 
 **Updates → Settings** shows and changes this mapping: the Salsify property for each field (with
 suggestions from Salsify's property names), the weight and size units, the price-ready property

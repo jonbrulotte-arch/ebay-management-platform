@@ -13,6 +13,7 @@ import {
   salsifyImages,
   salsifyPackage,
   salsifyPrice,
+  samePackage,
 } from './compare';
 
 const PICS = ['https://images.salsify.com/a.jpg', 'https://images.salsify.com/b.jpg'];
@@ -214,6 +215,19 @@ describe('compareSingle', () => {
     const r = compareSingle(live, raw(), ctx());
     expect(r.diffs.map((d) => d.field)).toEqual(['images']);
     expect(r.diffs[0]!.current).toEqual({ count: 1 });
+  });
+});
+
+describe('packages', () => {
+  it('match whatever order eBay keeps the sides in', () => {
+    const p = { lbs: 1, oz: 6, length: 10, width: 12, depth: 6 };
+    expect(samePackage({ lbs: 1, oz: 6, length: 12, width: 10, depth: 6 }, p)).toBe(true);
+    expect(samePackage({ lbs: 1, oz: 6, length: 6, width: 10, depth: 12 }, p)).toBe(true);
+    expect(samePackage({ lbs: 1, oz: 7, length: 12, width: 10, depth: 6 }, p)).toBe(false);
+    expect(samePackage({ lbs: 1, oz: 6, length: 12, width: 10, depth: 7 }, p)).toBe(false);
+    // 22 x 10 x 25 from Salsify, stored by eBay as 25 x 10 x 22: no change.
+    const live = { ...inStep(), package: { lbs: 0, oz: 5, length: 2, width: 7, depth: 9 } };
+    expect(compareSingle(live, raw(), ctx()).diffs).toEqual([]);
   });
 });
 

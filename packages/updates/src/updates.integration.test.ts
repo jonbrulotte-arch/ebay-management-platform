@@ -9,6 +9,7 @@ import {
   contentUpdateLog,
   createDb,
   ebayListing,
+  listingDetail,
   salsifyProduct,
   type Db,
 } from '@emp/db';
@@ -59,6 +60,9 @@ describe.skipIf(!base)('listing updates (integration)', () => {
   const revised: ContentRevision[] = [];
   const prices: unknown[] = [];
   let refuse = new Set<string>();
+  /** What GetItem returns for a listing's item specifics; the default otherwise. */
+  const ebaySpecifics = new Map<string, Record<string, string[]>>();
+  const getItemCalls: string[] = [];
   const deps = (): UpdatesDeps => ({
     db,
     trading: {
@@ -73,13 +77,17 @@ describe.skipIf(!base)('listing updates (integration)', () => {
         prices.push(...items);
       },
       getItemDetail: async (itemId) => ({
+        ...(getItemCalls.push(itemId) && {}),
         itemId,
         sku: null,
         title: null,
         categoryId: null,
         conditionId: null,
         listingStatus: 'Active',
-        specifics: { Brand: ['STEELMAN'], 'Country/Region of Manufacture': ['Taiwan'] },
+        specifics: ebaySpecifics.get(itemId) ?? {
+          Brand: ['STEELMAN'],
+          'Country/Region of Manufacture': ['Taiwan'],
+        },
         pictureCount: 1,
         watchCount: 0,
         upc: null,
@@ -357,6 +365,59 @@ describe.skipIf(!base)('listing updates (integration)', () => {
     expect(
       (await listChanges(db, { statuses: ['pending'], field: 'images' })).rows.map((r) => r.itemId),
     ).toEqual(['picY']);
+  });
+
+  it('reads country from GetItem when the bulk read has no item specifics', async () => {
+    await saveUpdateSettings(db, normalizeUpdateSettings({}));
+    const ids = ['c1', 'c2', 'c3', 'c4'];
+    await db.insert(salsifyProduct).values(
+      ids.map((id) => ({ salsifyId: `C-${id}`, raw: product(`C-${id}`) })), // China
+    );
+    const pkg = { lbs: 1, oz: 2, length: 9, width: 7, depth: 2 };
+    const bulk = (id: string): ListingContent => ({
+      itemId: id,
+      sku: `C-${id}`,
+      title: `Steelman Tool C-${id}`,
+      descriptionHtml: '',
+      price: 10,
+      currency: 'USD',
+      pictureUrls: ['https://i.ebayimg.com/1.jpg'],
+      package: pkg,
+      specifics: {}, // the bulk read left them out
+      variations: [],
+    });
+    const china = { 'Country/Region of Manufacture': ['China'] };
+    const taiwan = { 'Country/Region of Manufacture': ['Taiwan'] };
+    // c1: stored GetItem result already says China. c2: stored says Taiwan, but eBay now says
+    // China. c3: really Taiwan. c4: never read.
+    await db.insert(listingDetail).values([
+      { itemId: 'c1', specifics: china },
+      { itemId: 'c2', specifics: taiwan },
+      { itemId: 'c3', specifics: taiwan },
+    ]);
+    ebaySpecifics.set('c2', china).set('c3', taiwan).set('c4', china);
+    getItemCalls.length = 0;
+    live = ids.map(bulk);
+    await refreshContentChanges(deps());
+    const country = async () =>
+      (await listChanges(db, { statuses: ['pending'], field: 'country' })).rows.map(
+        (r) => r.itemId,
+      );
+    expect(await country()).toEqual(['c3']);
+    expect(getItemCalls.sort()).toEqual(['c2', 'c3', 'c4']); // c1 needed no call
+    const [c2] = await db.select().from(listingDetail).where(eq(listingDetail.itemId, 'c2'));
+    expect(c2!.specifics).toEqual(china);
+
+    // Send c3's country; the next check takes eBay's word from what was sent, with no call.
+    const [row] = (await listChanges(db, { statuses: ['pending'], field: 'country' })).rows;
+    await queueChanges(db, [row!.id], userId);
+    ebaySpecifics.set('c3', { Brand: ['STEELMAN'], ...taiwan });
+    expect((await sendQueuedChanges(deps())).sent).toBe(1);
+    getItemCalls.length = 0;
+    await refreshContentChanges(deps());
+    expect(await country()).toEqual([]);
+    expect(getItemCalls).toEqual([]);
+    expect((await listChanges(db, { statuses: ['pending'], field: 'package' })).rows).toEqual([]);
   });
 
   /** Find a listing's photo change from eBay's first look, and send it. */
