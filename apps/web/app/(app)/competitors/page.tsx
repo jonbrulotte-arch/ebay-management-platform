@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { RefreshCw, Search } from 'lucide-react';
+import { Download, RefreshCw, Search } from 'lucide-react';
 import {
   competitorCoverage,
   competitorRows,
@@ -11,6 +11,7 @@ import {
 import { SubmitButton } from '@/components/form';
 import { EmptyRow, Page, Table, Td, Th, Tr } from '@/components/page';
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { can, requireUser } from '@/lib/auth';
@@ -95,14 +96,24 @@ export default async function CompetitorsPage({
       }
       notice={{ ok, error }}
       actions={
-        can(user, 'jobs.run') ? (
-          <form action={checkNow}>
-            <SubmitButton variant="outline" pending="Asking…">
-              <RefreshCw className="h-4 w-4" />
-              Check now
-            </SubmitButton>
-          </form>
-        ) : null
+        <div className="flex flex-wrap gap-2">
+          <a
+            href="/api/competitors/export"
+            download
+            className={buttonVariants({ variant: 'outline' })}
+          >
+            <Download className="h-4 w-4" />
+            Export report
+          </a>
+          {can(user, 'jobs.run') ? (
+            <form action={checkNow}>
+              <SubmitButton variant="outline" pending="Asking…">
+                <RefreshCw className="h-4 w-4" />
+                Check now
+              </SubmitButton>
+            </form>
+          ) : null}
+        </div>
       }
     >
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

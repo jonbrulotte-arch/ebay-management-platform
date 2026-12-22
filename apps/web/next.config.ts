@@ -18,7 +18,7 @@ const config: NextConfig = {
     '@emp/payouts',
     '@emp/salsify',
   ],
-  serverExternalPackages: ['postgres', 'mysql2'],
+  serverExternalPackages: ['postgres', 'mysql2', 'exceljs'],
 };
 
 export default config;
