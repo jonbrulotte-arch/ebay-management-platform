@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Search } from 'lucide-react';
+import { RefreshCw, Search } from 'lucide-react';
 import {
   competitorCoverage,
   competitorRows,
@@ -8,13 +8,15 @@ import {
   UNDERCUT_PERCENT,
   type CompetitorRow,
 } from '@emp/insights';
+import { SubmitButton } from '@/components/form';
 import { EmptyRow, Page, Table, Td, Th, Tr } from '@/components/page';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { requireUser } from '@/lib/auth';
+import { can, requireUser } from '@/lib/auth';
 import { db } from '@/lib/server';
 import { cn, formatDate } from '@/lib/utils';
+import { checkNow } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,10 +62,10 @@ function Stat({ label, value }: { label: string; value: string }) {
 export default async function CompetitorsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; q?: string }>;
+  searchParams: Promise<{ view?: string; q?: string; ok?: string; error?: string }>;
 }) {
-  await requireUser('competitors.view');
-  const { view: raw, q = '' } = await searchParams;
+  const user = await requireUser('competitors.view');
+  const { view: raw, q = '', ok, error } = await searchParams;
   const view: View = raw && raw in VIEWS ? (raw as View) : 'undercut';
   const [all, coverage] = await Promise.all([competitorRows(db()), competitorCoverage(db())]);
   const counts = Object.fromEntries(
@@ -87,17 +89,38 @@ export default async function CompetitorsPage({
       description={
         <>
           The cheapest other seller on eBay for each live listing with a UPC or EAN: new,
-          fixed-price listings, price + shipping. Each listing is checked once every {ROTATION_DAYS}{' '}
-          days. Your price is the item price only.
+          fixed-price listings, price + shipping. Checked nightly at 1:30 AM: every listing not
+          checked in the last {ROTATION_DAYS} days. Your price is the item price only.
         </>
+      }
+      notice={{ ok, error }}
+      actions={
+        can(user, 'jobs.run') ? (
+          <form action={checkNow}>
+            <SubmitButton variant="outline" pending="Asking…">
+              <RefreshCw className="h-4 w-4" />
+              Check now
+            </SubmitButton>
+          </form>
+        ) : null
       }
     >
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Listings with a UPC" value={coverage.withGtin.toLocaleString('en-US')} />
-        <Stat label="Checked so far" value={coverage.checked.toLocaleString('en-US')} />
+        <Stat
+          label={`Checked in the last ${ROTATION_DAYS} days`}
+          value={coverage.checked.toLocaleString('en-US')}
+        />
         <Stat label={`Undercut > ${UNDERCUT_PERCENT}%`} value={String(counts.undercut)} />
         <Stat label="You’re cheapest" value={String(counts.cheapest)} />
       </div>
+      {coverage.withGtin > coverage.checked ? (
+        <p className="text-sm text-gray-500">
+          {(coverage.withGtin - coverage.checked).toLocaleString('en-US')} listing
+          {coverage.withGtin - coverage.checked === 1 ? ' hasn’t' : 's haven’t'} been checked in the
+          last {ROTATION_DAYS} days; the next run checks them.
+        </p>
+      ) : null}
 
       <nav className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
         {(Object.keys(VIEWS) as View[]).map((v) => (
@@ -219,7 +242,9 @@ export default async function CompetitorsPage({
                   ) : null}
                 </Td>
                 <Td className="text-right">{r.competitors}</Td>
-                <Td className="whitespace-nowrap text-gray-500">{formatDate(r.checkedAt)}</Td>
+                <Td className="whitespace-nowrap text-gray-500">
+                  {r.checkedAt.getTime() > 0 ? formatDate(r.checkedAt) : 'Not yet'}
+                </Td>
               </Tr>
             ))
           ) : (

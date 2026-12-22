@@ -728,8 +728,12 @@ Permission `returns.view` (Managers and Viewers).
 **Competitors** (sidebar) shows, for each live listing with a UPC or EAN, the cheapest other
 seller on eBay: new, fixed-price US listings found by the product's UPC (Browse API, with the
 app's own token), compared by their price + shipping against your item price. The **Competitor
-prices** job (nightly, 1:30 AM) checks a seventh of the listings each night, so every listing is
-checked weekly (about 350 lookups a night for ~2,400 listings). Your own listings are left out.
+prices** job (nightly, 1:30 AM) checks every listing not checked in the last 7 days, so the first
+run covers them all (about 2,000 lookups, 10–15 minutes) and each is re-checked weekly after that.
+**Check now** on the page (permission `jobs.run`) runs it straight away. A failed lookup is shown on
+its listing and retried on the next run; the run stops early only if eBay's daily search limit
+(5,000) is reached, if ten lookups in a row fail, or at 3,000 lookups, and the next run carries on.
+Your own listings are left out.
 
 Views: **Undercut** (more than 5% cheaper; one alert while any are), **Within 5%**, **You're
 cheapest** and **No other sellers**. A very large gap often means eBay matched a different item

@@ -45,10 +45,10 @@ export async function returnsJob(ctx: Context) {
   return r;
 }
 
-/** Nightly: a seventh of the listings with a UPC against other sellers' prices. */
+/** Nightly: the listings with a UPC that are due, against other sellers' prices. */
 export async function competitorPricesJob(ctx: Context) {
   const r = await refreshCompetitorPrices(ctx.competitorDeps());
-  log('info', 'competitor prices checked', r);
+  log(r.stopped ? 'warn' : 'info', 'competitor prices checked', { ...r });
   return r;
 }
 

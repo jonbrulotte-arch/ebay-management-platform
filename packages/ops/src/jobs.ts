@@ -164,7 +164,8 @@ export const JOBS = {
     cron: '30 1 * * *',
     label: 'Competitor prices',
     schedule: 'Daily, 1:30 AM',
-    description: 'Checks a seventh of the listings with a UPC against other sellers on eBay.',
+    description:
+      'Checks every listing with a UPC not checked in the last week against other sellers on eBay.',
     manual: true,
     usesEbay: true,
   },
