@@ -30,7 +30,7 @@ import type {
 import type { OfferDeps, OfferResultsDeps } from '@emp/offers';
 import type { OnboardingDeps } from '@emp/onboarding';
 import type { PayoutDeps } from '@emp/payouts';
-import type { UpdatesDeps } from '@emp/updates';
+import type { RefreshDeps, UpdatesDeps } from '@emp/updates';
 import { SalsifyClient } from '@emp/salsify';
 
 export interface Context {
@@ -55,6 +55,7 @@ export interface Context {
   weeklyDeps: () => WeeklyDeps;
   listingCheckDeps: () => ListingCheckDeps;
   updatesDeps: () => UpdatesDeps;
+  refreshDeps: () => RefreshDeps;
 }
 
 /** Wire up clients lazily, so Salsify-only commands work before eBay is configured and vice versa. */
@@ -182,6 +183,23 @@ export function createContext(env: Env = loadEnv()): Context {
         new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
       ),
     }),
+    refreshDeps: () => {
+      const salsify = new SalsifyClient({
+        orgId: requireEnv(env, 'SALSIFY_ORG_ID'),
+        apiToken: requireEnv(env, 'SALSIFY_API_TOKEN'),
+      });
+      return {
+        db,
+        trading: new TradingClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
+        fulfillment: new FulfillmentClient(
+          new EbayRestClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
+        ),
+        salsify: {
+          getProduct: (id) => salsify.getProduct(id),
+          updateProduct: (id, props) => salsify.updateProduct(id, props),
+        },
+      };
+    },
     updatesDeps: () => ({
       db,
       trading: new TradingClient({ env: env.EBAY_ENV, getAccessToken: userToken }),

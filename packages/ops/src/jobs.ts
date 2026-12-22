@@ -160,6 +160,16 @@ export const JOBS = {
     manual: true,
     usesEbay: true,
   },
+  listingRefresh: {
+    name: 'listing-refresh',
+    cron: '0 4 * * *',
+    label: 'Listing Refresh',
+    schedule: 'Daily, 4:00 AM',
+    description:
+      'Ends and relists listings with no sale in the set number of days (when switched on), and writes the new eBay IDs to Salsify.',
+    manual: true,
+    usesEbay: true,
+  },
   competitorPrices: {
     name: 'competitor-prices',
     cron: '30 1 * * *',

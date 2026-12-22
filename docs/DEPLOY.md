@@ -757,6 +757,34 @@ cheapest** and **No other sellers**. A very large gap often means eBay matched a
 checks job, so the watch fills in as that job reads listings. Permission `competitors.view`
 (Managers and Viewers).
 
+### Listing Refresh
+
+**Listings → Refresh** ends and relists listings that have been live for a set number of days
+(default 60) with no sale in that time, so they come back as new listings, and writes the new
+eBay ID (and eBay URL) to Salsify. The **Listing Refresh** job runs nightly at 4:00 AM, after the
+eBay listings read and the Discontinued check:
+
+1. It retries anything that went wrong before: a listing eBay ended but wouldn't relist (eBay
+   allows a relist for 90 days; a critical alert stays open until it works), and new eBay IDs
+   that couldn't be saved in Salsify (a warning).
+2. It scans: the live listings started at least that many days ago with no order for them in
+   that time (eBay's orders, which go back 90 days, so 90 is the most). **Due** lists them, oldest
+   first. **Skipped** lists the ones left alone and why: refreshed within the window, Discontinued
+   in Salsify, no quantity (eBay can't relist those), missing required item specifics or photos
+   (eBay would refuse the relist), or updates waiting to be sent.
+3. When switched on, it ends the due listings (EndItems, 10 a call) and relists each one at once
+   (RelistFixedPriceItem), up to the daily limit (default 100 in 24 hours, or no limit). The new
+   eBay ID goes to the Salsify products that had the old one, or whose part number is the
+   listing's SKU, and is read back to check it saved.
+
+It starts **off**: the nightly run only scans, so the Due list shows what would be refreshed.
+Turn it on, and set the days and the daily limit, in **Refresh → Settings** (permission
+`listings.refresh`: Admins and Managers). **Run now** runs it straight away. A relisted listing
+starts over on eBay: its watchers, sold count and search history don't carry over. **Refreshed**
+is the history (old and new eBay IDs, Salsify result); **Problems** shows what's still being
+retried. The listing start dates come from the nightly eBay listings read, so the first scan finds
+listings only after that job has run once with this version.
+
 ### Listing updates
 
 **Listings → Updates** keeps live listings in step with Salsify. Every night at 4:10 AM (after the

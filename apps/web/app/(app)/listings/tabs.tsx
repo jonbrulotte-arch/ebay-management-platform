@@ -6,6 +6,7 @@ const TABS = [
   { href: '/listings/performance', label: 'Performance' },
   { href: '/listings/discontinued', label: 'Discontinued' },
   { href: '/listings/updates', label: 'Updates' },
+  { href: '/listings/refresh', label: 'Refresh' },
 ];
 
 /** The Listings section's tabs. */

@@ -23,4 +23,6 @@ export interface LiveListing {
   currency: string | null;
   quantityAvailable: number | null;
   categoryId: string | null;
+  /** When the listing went live (ISO time), if eBay said. */
+  startTime?: string | null;
 }

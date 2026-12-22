@@ -250,6 +250,23 @@ export class TradingClient {
     }
   }
 
+  /**
+   * Relist an ended fixed-price listing as it was (RelistFixedPriceItem): eBay gives it a new item
+   * ID. Allowed for 90 days after it ended.
+   */
+  async relistFixedPriceItem(itemId: string): Promise<PublishResult & { itemId: string }> {
+    const result = publishResult(
+      await this.call('RelistFixedPriceItem', `<Item><ItemID>${xmlEscape(itemId)}</ItemID></Item>`),
+    );
+    if (!result.itemId)
+      throw new TradingApiError(
+        'RelistFixedPriceItem returned no ItemID',
+        'RelistFixedPriceItem',
+        [],
+      );
+    return { ...result, itemId: result.itemId };
+  }
+
   /** End up to 10 listings early in one call; each comes back ended or with eBay's reason. */
   async endItems(items: { itemId: string; reason: EndReason }[]): Promise<EndItemResult[]> {
     if (items.length > 10) throw new Error('EndItems takes at most 10 listings per call.');
@@ -565,6 +582,7 @@ export function parseActiveList(root: Xml): { listings: LiveListing[]; totalPage
       quantityAvailable:
         text(item.QuantityAvailable) === null ? null : Number(text(item.QuantityAvailable)),
       categoryId: text((item.PrimaryCategory as Xml | undefined)?.CategoryID),
+      startTime: text((item.ListingDetails as Xml | undefined)?.StartTime),
     };
   });
   return { listings, totalPages: Number.isFinite(totalPages) ? totalPages : 1 };

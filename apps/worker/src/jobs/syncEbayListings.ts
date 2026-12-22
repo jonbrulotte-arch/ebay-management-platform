@@ -17,6 +17,7 @@ export async function syncEbayListings(ctx: Context) {
       currency: l.currency,
       quantityAvailable: l.quantityAvailable,
       categoryId: l.categoryId,
+      startedAt: l.startTime ? new Date(l.startTime) : null,
       active: true,
       lastSeenAt: startedAt,
     }));
@@ -33,6 +34,7 @@ export async function syncEbayListings(ctx: Context) {
           currency: sql`excluded.currency`,
           quantityAvailable: sql`excluded.quantity_available`,
           categoryId: sql`excluded.category_id`,
+          startedAt: sql`coalesce(excluded.started_at, ${ebayListing.startedAt})`,
           active: true,
           lastSeenAt: sql`excluded.last_seen_at`,
         },

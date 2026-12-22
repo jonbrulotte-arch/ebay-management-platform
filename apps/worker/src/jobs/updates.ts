@@ -1,4 +1,9 @@
-import { refreshContentChanges, sendQueuedChanges, sendQueuedSpecifics } from '@emp/updates';
+import {
+  refreshContentChanges,
+  runRefresh,
+  sendQueuedChanges,
+  sendQueuedSpecifics,
+} from '@emp/updates';
 import type { Context } from '../context';
 import { log } from '../log';
 
@@ -17,4 +22,11 @@ export async function listingUpdatesSendJob(ctx: Context) {
   const s = await sendQueuedSpecifics(deps);
   if (s.listings) log('info', 'item specifics sent', { ...s });
   return { ...r, specifics: s };
+}
+
+/** Nightly: end and relist listings with no recent sale (when switched on), and retry failures. */
+export async function listingRefreshJob(ctx: Context) {
+  const r = await runRefresh(ctx.refreshDeps());
+  log(r.notRelisted ? 'warn' : 'info', 'listing refresh', { ...r });
+  return r;
 }

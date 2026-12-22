@@ -13,7 +13,8 @@ const page = (n: number, total: number, items: string) => `<?xml version="1.0" e
 const ITEM_1 = `<Item><ItemID>168843133914</ItemID><SKU>00028-S-KH</SKU>
   <Title>Steelman Professional Tire Inner Liner Scraper &amp; Repair Tool 00028-S-KH</Title>
   <SellingStatus><CurrentPrice currencyID="USD">15.99</CurrentPrice></SellingStatus>
-  <QuantityAvailable>20</QuantityAvailable></Item>`;
+  <QuantityAvailable>20</QuantityAvailable>
+  <ListingDetails><StartTime>2026-09-01T14:02:11.000Z</StartTime></ListingDetails></Item>`;
 const ITEM_2 = `<Item><ItemID>166544356771</ItemID><SKU>00040N</SKU><Title>Valve Stem Puller</Title>
   <SellingStatus><CurrentPrice currencyID="USD">11.99</CurrentPrice></SellingStatus>
   <QuantityAvailable>4</QuantityAvailable></Item>`;
@@ -45,7 +46,9 @@ describe('TradingClient.getActiveListings', () => {
       currency: 'USD',
       quantityAvailable: 20,
       categoryId: null,
+      startTime: '2026-09-01T14:02:11.000Z',
     });
+    expect(listings[1]!.startTime).toBeNull();
     expect(listings[2]!.variationSkus).toEqual(['GLV-M', 'GLV-L']);
     expect(listings[2]!.sku).toBeNull();
 
@@ -283,5 +286,29 @@ describe('TradingClient.reviseContent and revisePrices', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const second = String(fetchMock.mock.calls[1]![1]!.body);
     expect(second).toContain('<ItemID>222</ItemID><SKU>E</SKU><StartPrice>14.00</StartPrice>');
+  });
+});
+
+describe('TradingClient.relistFixedPriceItem', () => {
+  it('relists an ended listing and returns the new item ID', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(`<?xml version="1.0" encoding="UTF-8"?>
+<RelistFixedPriceItemResponse xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Success</Ack>
+<ItemID>170000000777</ItemID><Fees><Fee><Name>ListingFee</Name><Fee currencyID="USD">0.0</Fee></Fee></Fees>
+</RelistFixedPriceItemResponse>`),
+    );
+    const client = new TradingClient({
+      env: 'production',
+      getAccessToken: async () => 'tok',
+      fetch: fetchMock,
+    });
+    expect(await client.relistFixedPriceItem('168843133914')).toMatchObject({
+      itemId: '170000000777',
+    });
+    const init = fetchMock.mock.calls[0]![1]!;
+    expect((init.headers as Record<string, string>)['X-EBAY-API-CALL-NAME']).toBe(
+      'RelistFixedPriceItem',
+    );
+    expect(String(init.body)).toContain('<Item><ItemID>168843133914</ItemID></Item>');
   });
 });

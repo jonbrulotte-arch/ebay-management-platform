@@ -28,6 +28,7 @@ export const ALERT_CATEGORIES: Record<string, string> = {
   competitors: 'Competitor prices',
   offers: 'Send Offers',
   updates: 'Listing updates',
+  refresh: 'Listing Refresh',
 };
 
 const RANK: Record<AlertSeverity, number> = { info: 0, warning: 1, critical: 2 };

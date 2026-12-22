@@ -104,6 +104,9 @@ describe.skipIf(!url)('worker jobs (integration)', () => {
     updatesDeps: () => {
       throw new Error('not used');
     },
+    refreshDeps: () => {
+      throw new Error('Listing Refresh is tested in packages/updates');
+    },
     listingCheckDeps: () => {
       throw new Error('Listing checks are tested in packages/insights');
     },

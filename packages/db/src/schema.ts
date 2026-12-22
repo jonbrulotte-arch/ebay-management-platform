@@ -59,6 +59,8 @@ export const ebayListing = pgTable(
     currency: text('currency'),
     quantityAvailable: integer('quantity_available'),
     categoryId: text('category_id'),
+    /** When the listing went live on eBay. */
+    startedAt: ts('started_at'),
     active: boolean('active').notNull().default(true),
     lastSeenAt: ts('last_seen_at').notNull().defaultNow(),
   },
@@ -684,6 +686,52 @@ export const specificFix = pgTable(
   (t) => [
     uniqueIndex('specific_fix_item_name_idx').on(t.itemId, t.name),
     index('specific_fix_status_idx').on(t.status),
+  ],
+);
+
+/**
+ * Listing Refresh: the last scan's listings with no sale in the set number of days (rebuilt each
+ * scan). `status` is due (to be refreshed) or skipped (with the reason).
+ */
+export const refreshCandidate = pgTable('refresh_candidate', {
+  itemId: text('item_id').primaryKey(),
+  sku: text('sku'),
+  title: text('title').notNull(),
+  startedAt: ts('started_at'),
+  quantity: integer('quantity'),
+  status: text('status').notNull(), // due | skipped
+  reason: text('reason'),
+  scannedAt: ts('scanned_at').notNull().defaultNow(),
+});
+
+/**
+ * Listings ended and relisted by Listing Refresh. status: relisted (done on eBay), not-relisted
+ * (ended, but eBay refused the relist: retried until it works) or not-ended (left as it was).
+ * The new item ID is written to Salsify; salsifyError is set while that hasn't worked.
+ */
+export const listingRefresh = pgTable(
+  'listing_refresh',
+  {
+    id: serial('id').primaryKey(),
+    oldItemId: text('old_item_id').notNull(),
+    newItemId: text('new_item_id'),
+    sku: text('sku'),
+    title: text('title').notNull(),
+    status: text('status').notNull(),
+    error: text('error'),
+    endedAt: ts('ended_at'),
+    relistedAt: ts('relisted_at'),
+    salsifyWrittenAt: ts('salsify_written_at'),
+    salsifyError: text('salsify_error'),
+    /** The user who pressed Refresh or Retry; null for the nightly run. */
+    userId: integer('user_id'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('listing_refresh_old_idx').on(t.oldItemId),
+    index('listing_refresh_new_idx').on(t.newItemId),
+    index('listing_refresh_status_idx').on(t.status),
   ],
 );
 
