@@ -756,6 +756,7 @@ cheapest** and **No other sellers**. A very large gap often means eBay matched a
 (a part, a lot or a kit), so check the listing before changing a price. UPCs come from the Listing
 checks job, so the watch fills in as that job reads listings. Permission `competitors.view`
 (Managers and Viewers).
+
 **Export report** downloads the whole module as an Excel workbook: a Summary tab (coverage and
 the number in each view, each linking to its tab), then a tab for each view (Undercut, Within 5%,
 You’re cheapest, No other sellers, Check failed, All). Each row has both listings linked, the
