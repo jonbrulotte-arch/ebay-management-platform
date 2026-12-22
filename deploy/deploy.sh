@@ -15,7 +15,8 @@
 #   --no-backup     skip the database backup taken before updating
 #   --relay         also redeploy the Cloudflare relay Worker
 #   --no-relay      never redeploy it (by default it is redeployed when apps/relay changed)
-#   --prune         remove unused old Docker images after a good deploy
+#   --no-prune      don't remove dangling Docker images before building (done by default)
+#   --prune         also remove them after a good deploy
 #   --yes           don't ask for confirmation (for rollback)
 #
 # Nothing secret is printed. Each run is logged to deploy/logs/.
@@ -43,10 +44,11 @@ PULL=1
 BACKUP=1
 RELAY=auto
 PRUNE=0
+PRUNE_BEFORE=1
 YES=0
 LOG_SERVICE=''
 
-usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -69,6 +71,7 @@ while [ $# -gt 0 ]; do
     --relay) RELAY=yes ;;
     --no-relay) RELAY=no ;;
     --prune) PRUNE=1 ;;
+    --no-prune) PRUNE_BEFORE=0 ;;
     --yes | -y) YES=1 ;;
     -h | --help | help)
       usage
@@ -172,6 +175,14 @@ check_tools() {
     fail "Can't talk to Docker. Is it running, and is $(id -un) in the docker group? (sudo usermod -aG docker $(id -un), then log in again)"
   docker compose version >/dev/null 2>&1 || fail "The Docker Compose plugin is missing (docs/DEPLOY.md §1)."
   ok "Docker $(docker version -f '{{.Server.Version}}' 2>/dev/null), $(docker compose version --short 2>/dev/null | sed 's/^/Compose /')"
+
+  # Old builds' images pile up (each deploy leaves the one before untagged): clear them before
+  # measuring free space. Tagged images, the rollback image included, are kept.
+  if [ "$COMMAND" = deploy ] && [ $PRUNE_BEFORE = 1 ]; then
+    local reclaimed
+    reclaimed=$(docker image prune -f 2>/dev/null | sed -nE 's/^Total reclaimed space: //p')
+    ok "Removed unused images (freed ${reclaimed:-0B}; $IMAGE:previous is kept for rollback)"
+  fi
 
   local avail_gb
   avail_gb=$(df -Pk "$ROOT" | awk 'NR==2 {print int($4/1048576)}')

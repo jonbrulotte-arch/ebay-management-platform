@@ -435,7 +435,9 @@ Deploy options:
 - `--no-backup`: skip the backup taken before the update.
 - `--no-pull`: deploy the code on disk as it is.
 - `--relay` / `--no-relay`: always or never redeploy the relay Worker.
-- `--prune`: delete unused old images afterwards.
+- `--no-prune`: don't run `docker image prune -f` before building. By default each deploy removes
+  the untagged images earlier builds left behind; tagged ones, the rollback image included, stay.
+- `--prune`: also prune after a good deploy.
 - `--yes`: don't ask before a rollback.
 
 **Rollback** restarts the previous image and leaves the database as it is. New tables from the
