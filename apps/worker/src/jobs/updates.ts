@@ -1,4 +1,4 @@
-import { refreshContentChanges, sendQueuedChanges } from '@emp/updates';
+import { refreshContentChanges, sendQueuedChanges, sendQueuedSpecifics } from '@emp/updates';
 import type { Context } from '../context';
 import { log } from '../log';
 
@@ -9,9 +9,12 @@ export async function listingUpdatesJob(ctx: Context) {
   return r;
 }
 
-/** On request (and hourly): send the approved updates to eBay. */
+/** On request (and hourly): send the approved updates, and filled-in item specifics, to eBay. */
 export async function listingUpdatesSendJob(ctx: Context) {
-  const r = await sendQueuedChanges(ctx.updatesDeps());
+  const deps = ctx.updatesDeps();
+  const r = await sendQueuedChanges(deps);
   if (r.listings) log('info', 'listing updates sent', { ...r });
-  return r;
+  const s = await sendQueuedSpecifics(deps);
+  if (s.listings) log('info', 'item specifics sent', { ...s });
+  return { ...r, specifics: s };
 }

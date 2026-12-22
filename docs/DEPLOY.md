@@ -683,6 +683,20 @@ days. It then checks every listing for:
 Each warning raises one alert with the number of listings, and clears when they are fixed.
 Permission `listings.view` (Managers and Viewers get it, and `health.view`, automatically).
 
+**Filling in missing item specifics.** From **Missing required / recommended item specifics**,
+**Fill in missing item specifics** opens a list of each missing item specific and how many
+listings lack it. **Fill in** on one shows every listing missing it with a value box: eBay's
+suggested values appear as you type, a pick-list means eBay accepts only those values, and an
+item specific that takes several values takes them separated by `;`. Tick listings and **Fill
+ticked** to give many the same value. **Fill in for this listing** (on a problem row) shows all of
+one listing's missing item specifics instead. **Send filled to eBay** sends only the boxes with a
+value: the **Listing updates: send** job reads each listing's current item specifics with GetItem
+and adds the new ones (eBay replaces the whole set on a revision), one revision per listing.
+Values go to eBay only, not Salsify. Sent values leave the problem list straight away and show in
+**Updates → Sent**; a value eBay refuses stays on the listing with eBay's error, to change and
+send again, or **Discard**. Permission `listings.update` (Admins and Managers); Viewers see the
+lists only.
+
 **Listings → Performance** shows impressions, views, search click-through, sales and conversion
 per live listing for the last 30 days, compared with the 30 days before (eBay's traffic report,
 read daily at 5:15 AM by the **Listing performance** job, 200 listings per call). Listings are

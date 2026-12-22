@@ -91,6 +91,17 @@ const money = (n: number) => `$${n.toFixed(2)}`;
 function Value({ field, value }: { field: string; value: unknown }) {
   if (value === null || value === undefined) return <span className="text-gray-400">Not set</span>;
   const v = value as Record<string, unknown>;
+  // Item specifics filled in under Listings → Missing item specifics.
+  if (field === 'specifics')
+    return (
+      <ul className="space-y-0.5">
+        {Object.entries(v as Record<string, string[]>).map(([name, values]) => (
+          <li key={name}>
+            <span className="text-gray-500">{name}:</span> {values.join(', ')}
+          </li>
+        ))}
+      </ul>
+    );
   switch (field as UpdateField) {
     case 'title':
       return <span>{String(value)}</span>;
@@ -392,7 +403,11 @@ async function ChangesTable({
                   <ListingCell itemId={r.itemId} title={r.listingTitle} sku={r.sku} />
                 </Td>
                 <Td className="whitespace-nowrap">
-                  <Badge variant="outline">{FIELD_LABELS[r.field as UpdateField] ?? r.field}</Badge>
+                  <Badge variant="outline">
+                    {r.field === 'specifics'
+                      ? 'Item specific'
+                      : (FIELD_LABELS[r.field as UpdateField] ?? r.field)}
+                  </Badge>
                 </Td>
                 <Td className="max-w-sm text-gray-500">
                   <Value field={r.field} value={r.current} />

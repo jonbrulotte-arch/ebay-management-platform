@@ -665,6 +665,28 @@ export const contentBaseline = pgTable(
 );
 
 /** Every listing update sent to eBay, and how it went. */
+/**
+ * Item specific values someone filled in for a live listing (Listings → Missing item specifics),
+ * waiting to be sent to eBay. Removed once eBay accepts them; kept with eBay's error if refused.
+ */
+export const specificFix = pgTable(
+  'specific_fix',
+  {
+    id: serial('id').primaryKey(),
+    itemId: text('item_id').notNull(),
+    name: text('name').notNull(),
+    values: jsonb('values').notNull(),
+    status: text('status').notNull(), // queued | failed
+    error: text('error'),
+    queuedBy: integer('queued_by'),
+    queuedAt: ts('queued_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('specific_fix_item_name_idx').on(t.itemId, t.name),
+    index('specific_fix_status_idx').on(t.status),
+  ],
+);
+
 export const contentUpdateLog = pgTable(
   'content_update_log',
   {

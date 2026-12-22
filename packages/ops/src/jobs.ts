@@ -155,7 +155,8 @@ export const JOBS = {
     cron: '25 * * * *',
     label: 'Listing updates: send',
     schedule: 'When someone sends updates, and hourly',
-    description: 'Sends the listing updates people approved to eBay.',
+    description:
+      'Sends the listing updates people approved, and filled-in item specifics, to eBay.',
     manual: true,
     usesEbay: true,
   },

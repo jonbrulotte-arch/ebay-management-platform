@@ -1,9 +1,11 @@
 import Link from 'next/link';
-import { Search } from 'lucide-react';
+import { PencilLine, Search } from 'lucide-react';
 import { CHECKS, checkNames, checkSummary, listChecks, type CheckName } from '@emp/insights';
+import { SPECIFIC_CHECKS, SPECIFICS_PATH } from '@emp/updates';
 import { EmptyRow, Page, Table, Td, Th, Tr } from '@/components/page';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Input } from '@/components/ui/input';
 import { requireUser } from '@/lib/auth';
 import { db } from '@/lib/server';
@@ -13,6 +15,8 @@ import { ListingsTabs } from './tabs';
 export const dynamic = 'force-dynamic';
 
 const LIMIT = 500;
+const isSpecificsCheck = (c: string) => (SPECIFIC_CHECKS as readonly string[]).includes(c);
+
 const SEVERITY = {
   critical: { label: 'Critical', variant: 'destructive' },
   warning: { label: 'Warning', variant: 'warning' },
@@ -110,6 +114,12 @@ export default async function ListingsPage({
           <Search className="h-4 w-4" />
           Search
         </Button>
+        {check && isSpecificsCheck(check) && summary.counts[check] ? (
+          <Link href={SPECIFICS_PATH} className={buttonVariants({ size: 'sm' })}>
+            <PencilLine className="h-4 w-4" />
+            Fill in missing item specifics
+          </Link>
+        ) : null}
         {rows.length >= LIMIT ? (
           <span className="text-sm text-gray-500">
             Showing the first {LIMIT} of {total.toLocaleString('en-US')}; pick a problem or search
@@ -153,7 +163,34 @@ export default async function ListingsPage({
                     <div className="text-xs text-gray-500">{r.itemId}</div>
                   </Td>
                   <Td className="whitespace-nowrap">{r.sku ?? '—'}</Td>
-                  <Td className="max-w-md text-gray-700">{r.detail}</Td>
+                  <Td className="max-w-md text-gray-700">
+                    {isSpecificsCheck(r.check) ? (
+                      <>
+                        {r.detail.split(', ').map((n, i) => (
+                          <span key={n}>
+                            {i ? ', ' : ''}
+                            <Link
+                              href={`${SPECIFICS_PATH}?name=${encodeURIComponent(n)}`}
+                              className="hover:text-blue-600 hover:underline"
+                              title={`Fill in ${n} on every listing that lacks it`}
+                            >
+                              {n}
+                            </Link>
+                          </span>
+                        ))}
+                        <div className="mt-1">
+                          <Link
+                            href={`${SPECIFICS_PATH}?item=${r.itemId}`}
+                            className="text-xs font-medium text-blue-600 hover:underline"
+                          >
+                            Fill in for this listing
+                          </Link>
+                        </div>
+                      </>
+                    ) : (
+                      r.detail
+                    )}
+                  </Td>
                   <Td className="whitespace-nowrap text-gray-500">{formatDate(r.foundAt)}</Td>
                 </Tr>
               );
