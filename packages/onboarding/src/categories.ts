@@ -69,6 +69,15 @@ export async function fetchCategoryTrees(taxonomy: {
   }
 }
 
+/** The stored category trees other than eBay US's (eBay Motors'), for suggestions. */
+export async function otherCategoryTrees(db: Db): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ treeId: ebayCategory.treeId })
+    .from(ebayCategory)
+    .where(sql`${ebayCategory.treeId} <> ${US_TREE_ID}`);
+  return rows.map((r) => r.treeId);
+}
+
 /** The category tree a category is in ('0' = eBay US), or null when it isn't stored. */
 export async function categoryTreeOf(db: Db, categoryId: string): Promise<string | null> {
   const [row] = await db

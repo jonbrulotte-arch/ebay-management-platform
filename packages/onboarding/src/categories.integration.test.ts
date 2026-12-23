@@ -4,6 +4,7 @@ import { createDb, ebayListing, salsifyProduct, type Db } from '@emp/db';
 import { freshTestDatabase } from '@emp/db/testing';
 import {
   categoryTreeOf,
+  otherCategoryTrees,
   fetchCategoryTrees,
   categoriesUsedByJspCategory,
   categoryDetails,
@@ -117,6 +118,7 @@ describe.skipIf(!base)('eBay categories (integration)', () => {
     expect(await categoryTreeOf(db, '34998')).toBe('100');
     expect(await categoryTreeOf(db, '42230')).toBe('0');
     expect(await categoryTreeOf(db, '1')).toBeNull();
+    expect(await otherCategoryTrees(db)).toEqual(['100']);
     expect((await searchCategories(db, 'automotive tools'))[0]).toMatchObject({
       categoryId: '34998',
       path: 'eBay Motors > Parts & Accessories > Automotive Tools & Supplies',
