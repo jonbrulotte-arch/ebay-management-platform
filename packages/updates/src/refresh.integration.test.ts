@@ -127,6 +127,11 @@ describe.skipIf(!base)('listing refresh (integration)', () => {
             ended.push(i.itemId);
             return { itemId: i.itemId, ended: true, endTime: now.toISOString(), error: null };
           }),
+        getActiveListings: async () =>
+          [
+            { itemId: 'L0', startTime: ago(2).toISOString() },
+            { itemId: 'LZ', startTime: ago(500).toISOString() },
+          ] as never,
         relistFixedPriceItem: async (itemId) => {
           if (refuseRelist.has(itemId))
             throw new TradingApiError('Category is no longer valid.', 'RelistFixedPriceItem', []);
@@ -147,8 +152,9 @@ describe.skipIf(!base)('listing refresh (integration)', () => {
     expect(off).toMatchObject({ ended: 0, note: 'Listing Refresh is off: nothing was ended.' });
     expect(off.scanned).toMatchObject({
       live: 10,
-      noStartDate: 1,
-      tooNew: 1,
+      noStartDate: 0,
+      fetchedStartDates: 1,
+      tooNew: 2,
       sold: 1,
       due: 4,
       skipped: 3,

@@ -84,7 +84,7 @@ export async function saveRefreshSettings(db: Db, s: RefreshSettings, userId: nu
 
 export interface RefreshDeps {
   db: Db;
-  trading: Pick<TradingClient, 'endItems' | 'relistFixedPriceItem'>;
+  trading: Pick<TradingClient, 'endItems' | 'relistFixedPriceItem' | 'getActiveListings'>;
   fulfillment: Pick<FulfillmentClient, 'searchOrders'>;
   salsify: {
     getProduct(id: string): Promise<Record<string, unknown>>;
@@ -102,7 +102,11 @@ const DAY = 86_400_000;
  * Find the live listings with no sale in the window (live at least that long, no order line for
  * them in eBay's orders), and rebuild the candidate list: due, or skipped with the reason.
  */
-export async function scanRefresh(deps: Pick<RefreshDeps, 'db' | 'fulfillment' | 'now'>) {
+export async function scanRefresh(
+  deps: Pick<RefreshDeps, 'db' | 'fulfillment' | 'now'> & {
+    trading?: Pick<TradingClient, 'getActiveListings'>;
+  },
+) {
   const { db } = deps;
   const now = deps.now?.() ?? new Date();
   const settings = await getRefreshSettings(db);
@@ -112,6 +116,24 @@ export async function scanRefresh(deps: Pick<RefreshDeps, 'db' | 'fulfillment' |
   const sold = new Set(
     orders.flatMap((o) => (o.lineItems ?? []).map((li) => li.legacyItemId).filter(Boolean)),
   );
+  // Start dates come with the nightly eBay listings read; if some are missing (that job hasn't
+  // run since this module arrived, or the listing is new), read them from eBay now.
+  let fetchedStartDates = 0;
+  const [missing] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(ebayListing)
+    .where(and(eq(ebayListing.active, true), isNull(ebayListing.startedAt)));
+  if (missing?.n && deps.trading) {
+    for (const l of await deps.trading.getActiveListings()) {
+      if (!l.startTime) continue;
+      const done = await db
+        .update(ebayListing)
+        .set({ startedAt: new Date(l.startTime) })
+        .where(and(eq(ebayListing.itemId, l.itemId), isNull(ebayListing.startedAt)))
+        .returning({ id: ebayListing.itemId });
+      fetchedStartDates += done.length;
+    }
+  }
   const allLive = await db
     .select()
     .from(ebayListing)
@@ -197,6 +219,7 @@ export async function scanRefresh(deps: Pick<RefreshDeps, 'db' | 'fulfillment' |
     orders: orders.length,
     live: allLive.length,
     noStartDate: allLive.length - live.length,
+    fetchedStartDates,
     tooNew: live.length - oldEnough.length,
     sold: oldEnough.length - unsold.length,
     due,
@@ -219,6 +242,8 @@ export interface RefreshScanSummary {
   live: number;
   /** Live listings with no start date yet (read by the nightly eBay listings job). */
   noStartDate: number;
+  /** Start dates read from eBay by this scan (missing ones only). */
+  fetchedStartDates?: number;
   /** Started within the window. */
   tooNew: number;
   /** Old enough, but sold in the window. */

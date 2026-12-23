@@ -113,8 +113,8 @@ export default async function RefreshPage({
             ) : null}
           </>
         )}
-        {counts.scannedAt ? (
-          <span className="text-gray-500"> Last scan {formatDateTime(counts.scannedAt)}.</span>
+        {scan ? (
+          <span className="text-gray-500"> Last scan {formatDateTime(new Date(scan.at))}.</span>
         ) : (
           <span className="text-gray-500"> Not scanned yet.</span>
         )}
@@ -472,6 +472,9 @@ function ScanCard({
               Scanned {formatDateTime(new Date(scan.at))} with {scan.noSaleDays} days, using{' '}
               {scan.orders.toLocaleString('en-US')} eBay order
               {scan.orders === 1 ? '' : 's'} from that time.
+              {scan.fetchedStartDates
+                ? ` Read ${scan.fetchedStartDates.toLocaleString('en-US')} missing start date${scan.fetchedStartDates === 1 ? '' : 's'} from eBay first.`
+                : ''}
               {scan.noSaleDays !== days
                 ? ` The setting is now ${days} days: the next run uses that.`
                 : ''}
@@ -480,9 +483,8 @@ function ScanCard({
               <p className="rounded-md bg-yellow-50 px-3 py-2 text-sm text-yellow-900">
                 {scan.noStartDate.toLocaleString('en-US')} live listing
                 {scan.noStartDate === 1 ? ' has' : 's have'} no start date yet, so{' '}
-                {scan.noStartDate === 1 ? 'it isn’t' : 'they aren’t'} considered. Start dates come
-                from the eBay listings sync job (nightly at 2:45 AM); run it from Scheduled jobs,
-                then Run now here.
+                {scan.noStartDate === 1 ? 'it isn’t' : 'they aren’t'} considered: eBay returned no
+                start date for them.
               </p>
             ) : null}
           </>
