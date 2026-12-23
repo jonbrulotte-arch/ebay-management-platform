@@ -7,6 +7,7 @@ import {
   getRefreshSettings,
   MAX_REQUEST,
   lastRefreshScan,
+  MOTORS_REASON,
   type RefreshScanSummary,
   MAX_NO_SALE_DAYS,
   REFRESH_PATH,
@@ -24,7 +25,7 @@ import { can, requireUser } from '@/lib/auth';
 import { db } from '@/lib/server';
 import { cn, formatDate, formatDateTime } from '@/lib/utils';
 import { ListingsTabs } from '../tabs';
-import { cancelPicks, refreshSelected, runNow, saveSettings } from './actions';
+import { cancelPicks, refreshSelected, resolveStuck, runNow, saveSettings } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -165,7 +166,7 @@ export default async function RefreshPage({
       ) : view === 'due' || view === 'skipped' ? (
         <Candidates status={view} days={settings.noSaleDays} q={q} canManage={canManage} />
       ) : (
-        <History problems={view === 'problems'} />
+        <History problems={view === 'problems'} canManage={canManage} />
       )}
     </Page>
   );
@@ -194,7 +195,9 @@ async function Candidates({
     : all;
   const rows = matching.slice(0, 1000);
   const picked = all.filter((r) => r.requestedAt).length;
-  const pickable = status === 'due' && canManage;
+  const canPick = (r: { status: string; reason: string | null }) =>
+    r.status === 'due' || r.reason === MOTORS_REASON;
+  const pickable = canManage && (status === 'due' || all.some(canPick));
   const now = Date.now();
   const cols = (status === 'skipped' ? 6 : 5) + (pickable ? 1 : 0);
   return (
@@ -264,7 +267,7 @@ async function Candidates({
                     <Td>
                       {r.requestedAt ? (
                         <Badge variant="default">Waiting</Badge>
-                      ) : (
+                      ) : !canPick(r) ? null : (
                         <input
                           type="checkbox"
                           name="item"
@@ -311,7 +314,7 @@ async function Candidates({
   );
 }
 
-async function History({ problems }: { problems: boolean }) {
+async function History({ problems, canManage }: { problems: boolean; canManage: boolean }) {
   const rows = (await refreshHistory(db(), { problems })).filter(
     (r) => problems || r.status !== 'not-ended' || r.error,
   );
@@ -353,10 +356,46 @@ async function History({ problems }: { problems: boolean }) {
                     <Badge variant="success">Relisted</Badge>
                   ) : r.status === 'not-relisted' ? (
                     <Badge variant="destructive">Ended, not relisted</Badge>
+                  ) : r.status === 'dismissed' ? (
+                    <Badge variant="secondary">Left ended</Badge>
                   ) : (
                     <Badge variant="secondary">Not ended</Badge>
                   )}
-                  {r.error ? <div className="mt-1 text-xs text-red-700">{r.error}</div> : null}
+                  {r.error ? (
+                    <div
+                      className={cn(
+                        'mt-1 text-xs',
+                        r.status === 'not-relisted' ? 'text-red-700' : 'text-gray-500',
+                      )}
+                    >
+                      {r.error}
+                    </div>
+                  ) : null}
+                  {canManage && r.status === 'not-relisted' ? (
+                    <form
+                      action={resolveStuck.bind(null, r.id)}
+                      className="mt-2 flex flex-wrap items-center gap-2"
+                    >
+                      <Input
+                        name="newItemId"
+                        placeholder="New item ID"
+                        aria-label={`New item ID for ${r.oldItemId}`}
+                        className="h-8 w-36 text-xs"
+                      />
+                      <SubmitButton size="sm" variant="outline" pending="Saving…">
+                        Relisted it myself
+                      </SubmitButton>
+                      <SubmitButton
+                        size="sm"
+                        variant="ghost"
+                        name="leave"
+                        value="1"
+                        pending="Saving…"
+                      >
+                        Leave ended
+                      </SubmitButton>
+                    </form>
+                  ) : null}
                 </Td>
                 <Td className="max-w-xs">
                   {r.status !== 'relisted' ? (
@@ -459,6 +498,25 @@ function SettingsCard({
               </p>
             </div>
           </div>
+          <label className="flex items-start gap-3">
+            <input
+              type="checkbox"
+              name="includeMotors"
+              defaultChecked={settings.includeMotors}
+              disabled={!canManage}
+              className="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600"
+            />
+            <span>
+              <span className="block text-sm font-medium text-gray-900">
+                Include eBay Motors listings
+              </span>
+              <span className="block text-sm text-gray-500">
+                Listings in eBay Motors categories are relisted through the eBay Motors site. Leave
+                this off until a few have been refreshed with Refresh selected now (they are under
+                Skipped) and show up under Refreshed.
+              </span>
+            </span>
+          </label>
           <div className="rounded-md bg-gray-50 px-4 py-3 text-sm text-gray-700">
             Never refreshed: listings refreshed within the window, products Discontinued in Salsify,
             listings with no quantity, listings missing required item specifics or photos (eBay

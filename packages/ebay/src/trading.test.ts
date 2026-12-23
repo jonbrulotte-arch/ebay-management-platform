@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { TradingApiError, TradingClient, xmlEscape } from './trading';
+import {
+  TradingApiError,
+  TradingClient,
+  xmlEscape,
+  SITE_ID_MOTORS,
+  siteIdForCode,
+} from './trading';
 
 const page = (n: number, total: number, items: string) => `<?xml version="1.0" encoding="UTF-8"?>
 <GetMyeBaySellingResponse xmlns="urn:ebay:apis:eBLBaseComponents">
@@ -310,5 +316,40 @@ describe('TradingClient.relistFixedPriceItem', () => {
       'RelistFixedPriceItem',
     );
     expect(String(init.body)).toContain('<Item><ItemID>168843133914</ItemID></Item>');
+  });
+  it('relists through the site it is given (eBay Motors = 100)', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(
+      async () =>
+        new Response(`<?xml version="1.0" encoding="UTF-8"?>
+<RelistFixedPriceItemResponse xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Success</Ack>
+<ItemID>170000000778</ItemID></RelistFixedPriceItemResponse>`),
+    );
+    const client = new TradingClient({
+      env: 'production',
+      getAccessToken: async () => 'tok',
+      fetch: fetchMock,
+    });
+    await client.relistFixedPriceItem('1', { siteId: SITE_ID_MOTORS });
+    await client.relistFixedPriceItem('2');
+    const site = (i: number) =>
+      (fetchMock.mock.calls[i]![1]!.headers as Record<string, string>)['X-EBAY-API-SITEID'];
+    expect([site(0), site(1)]).toEqual(['100', '0']);
+  });
+
+  it('reads the site a listing is on', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(`<?xml version="1.0" encoding="UTF-8"?>
+<GetItemResponse xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Success</Ack>
+<Item><ItemID>1</ItemID><Site>eBayMotors</Site><PrimaryCategory><CategoryID>34998</CategoryID></PrimaryCategory></Item>
+</GetItemResponse>`),
+    );
+    const client = new TradingClient({
+      env: 'production',
+      getAccessToken: async () => 'tok',
+      fetch: fetchMock,
+    });
+    expect(await client.getItemSite('1')).toEqual({ site: 'eBayMotors', categoryId: '34998' });
+    expect(siteIdForCode('eBayMotors')).toBe('100');
+    expect(siteIdForCode('US')).toBe('0');
   });
 });

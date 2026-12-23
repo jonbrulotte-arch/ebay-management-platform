@@ -28,7 +28,7 @@ import type {
   WeeklyDeps,
 } from '@emp/insights';
 import type { OfferDeps, OfferResultsDeps } from '@emp/offers';
-import type { OnboardingDeps } from '@emp/onboarding';
+import { categoryTreeOf, type OnboardingDeps } from '@emp/onboarding';
 import type { PayoutDeps } from '@emp/payouts';
 import type { RefreshDeps, UpdatesDeps } from '@emp/updates';
 import { SalsifyClient } from '@emp/salsify';
@@ -116,7 +116,7 @@ export function createContext(env: Env = loadEnv()): Context {
         db,
         salsify,
         trading: new TradingClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
-        fetchAspects: (categoryId) => taxonomy.aspects(categoryId),
+        fetchAspects: (categoryId, treeId) => taxonomy.aspects(categoryId, treeId),
         listId: env.SALSIFY_ONBOARDING_LIST_ID,
         inventory,
       };
@@ -211,7 +211,9 @@ export function createContext(env: Env = loadEnv()): Context {
       return {
         db,
         trading: new TradingClient({ env: env.EBAY_ENV, getAccessToken: userToken }),
-        fetchAspects: (categoryId: string) => taxonomy.aspects(categoryId),
+        // A listing in an eBay Motors category: its item specifics come from eBay Motors' tree.
+        fetchAspects: async (categoryId: string) =>
+          taxonomy.aspects(categoryId, (await categoryTreeOf(db, categoryId)) ?? undefined),
       };
     },
     backupConfig: () => ({

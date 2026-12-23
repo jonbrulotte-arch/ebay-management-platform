@@ -4,6 +4,7 @@ import { audit } from '@emp/auth';
 import {
   DEFAULT_DESCRIPTION_TEMPLATE,
   invalidCategories,
+  fetchCategoryTrees,
   storeCategoryTree,
   parseTemplate,
   saveOnboardingSettings,
@@ -53,18 +54,24 @@ export async function saveSettings(form: FormData) {
 
 export async function refreshCategories() {
   let count = 0;
+  let motorsNote = '';
   try {
     const user = await assertPermission('onboarding.settings');
-    const tree = await taxonomyClient().categories();
-    count = await storeCategoryTree(db(), tree);
+    const { trees, motorsError } = await fetchCategoryTrees(taxonomyClient());
+    count = await storeCategoryTree(db(), trees);
     await audit(db(), {
       userId: user.id,
       action: 'onboarding.categories-refresh',
-      details: { count, version: tree.version },
+      details: { count, trees: trees.map((t) => t.treeId) },
     });
+    if (motorsError) motorsNote = ` eBay Motors categories could not be loaded: ${motorsError}`;
   } catch (err) {
     if (isNextSignal(err)) throw err;
     back(PATH, 'error', `Could not load eBay categories: ${errorMessage(err)}`);
   }
-  back(PATH, 'ok', `Loaded ${count.toLocaleString('en-US')} eBay categories.`);
+  back(
+    PATH,
+    'ok',
+    `Loaded ${count.toLocaleString('en-US')} eBay categories (eBay US and eBay Motors).${motorsNote}`,
+  );
 }

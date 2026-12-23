@@ -137,7 +137,7 @@ export function onboardingDeps(): OnboardingDeps {
       verifyAddFixedPriceItem: (d) => t().verifyAddFixedPriceItem(d),
       addFixedPriceItem: (d) => t().addFixedPriceItem(d),
     },
-    fetchAspects: (categoryId) => taxonomy.aspects(categoryId),
+    fetchAspects: (categoryId, treeId) => taxonomy.aspects(categoryId, treeId),
     listId: env.SALSIFY_ONBOARDING_LIST_ID,
     inventory: inventory(),
   };

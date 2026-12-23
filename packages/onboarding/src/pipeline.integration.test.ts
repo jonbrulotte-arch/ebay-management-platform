@@ -2,6 +2,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  ebayCategory,
   auditEvent,
   createDb,
   ebayListing,
@@ -56,6 +57,7 @@ function fakes() {
     if (onList) list.add(String(p['salsify:id']));
   };
   const added: ListingDraft[] = [];
+  const aspectCalls: string[] = [];
   let nextItem = 400000000001;
   let failNext: Error | null = null;
   const deps = (db: Db): OnboardingDeps => ({
@@ -88,8 +90,8 @@ function fakes() {
         return { itemId: String(nextItem++), fees: {}, warnings: [] };
       },
     },
-    fetchAspects: async (categoryId) =>
-      categoryId === '999'
+    fetchAspects: async (categoryId, treeId) =>
+      (aspectCalls.push(`${categoryId}@${treeId ?? '-'}`), categoryId === '999')
         ? [
             {
               name: 'Type',
@@ -103,7 +105,7 @@ function fakes() {
           ]
         : [],
   });
-  return { store, list, put, added, deps, failWith: (e: Error) => (failNext = e) };
+  return { store, list, put, added, aspectCalls, deps, failWith: (e: Error) => (failNext = e) };
 }
 
 describe.skipIf(!base)('onboarding pipeline (integration)', () => {
@@ -210,6 +212,28 @@ describe.skipIf(!base)('onboarding pipeline (integration)', () => {
     expect(l!.state).toBe('ready');
     await setOverrides(db, id, {});
     await mapAll(deps);
+  });
+
+  it('lists a product in an eBay Motors category through the eBay Motors site', async () => {
+    await db.insert(ebayCategory).values({
+      categoryId: '34998',
+      name: 'Automotive Tools & Supplies',
+      path: 'eBay Motors > Parts & Accessories > Automotive Tools & Supplies',
+      leaf: true,
+      level: 2,
+      treeVersion: 'm1',
+      treeId: '100',
+    });
+    const id = (await listingOf('CRAYON'))!.id;
+    await setOverrides(db, id, { categoryId: '34998' });
+    await mapAll(deps);
+    const l = await listingOf('CRAYON');
+    expect(l!.draft).toMatchObject({ categoryId: '34998', site: 'eBayMotors' });
+    expect(f.aspectCalls).toContain('34998@100');
+    await setOverrides(db, id, {});
+    await mapAll(deps);
+    expect((await listingOf('CRAYON'))!.draft).not.toHaveProperty('site');
+    await db.delete(ebayCategory).where(eq(ebayCategory.categoryId, '34998'));
   });
 
   it('groups a family into one variation listing and splits it again', async () => {

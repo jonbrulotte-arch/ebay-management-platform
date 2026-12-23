@@ -9,16 +9,19 @@ import {
   discontinuedListing,
   ebayListing,
   listingCheck,
+  listingDetail,
   listingRefresh,
   refreshCandidate,
   salsifyProduct,
   type Db,
 } from '@emp/db';
 import { freshTestDatabase } from '@emp/db/testing';
-import { TradingApiError, type FulfillmentOrder } from '@emp/ebay';
+import { SITE_ID_MOTORS, TradingApiError, type FulfillmentOrder } from '@emp/ebay';
 import {
   getRefreshSettings,
   lastRefreshScan,
+  MOTORS_REASON,
+  resolveNotRelisted,
   requestRefresh,
   normalizeRefreshSettings,
   refreshCounts,
@@ -36,11 +39,13 @@ describe('listing refresh settings', () => {
       enabled: false,
       dailyLimit: 100,
       noSaleDays: 60,
+      includeMotors: false,
     });
     expect(normalizeRefreshSettings({ enabled: true, dailyLimit: null, noSaleDays: 400 })).toEqual({
       enabled: true,
       dailyLimit: null,
       noSaleDays: 90,
+      includeMotors: false,
     });
     expect(normalizeRefreshSettings({ dailyLimit: 0, noSaleDays: -1 })).toMatchObject({
       dailyLimit: 100,
@@ -133,6 +138,7 @@ describe.skipIf(!base)('listing refresh (integration)', () => {
             { itemId: 'L0', startTime: ago(2).toISOString() },
             { itemId: 'LZ', startTime: ago(500).toISOString() },
           ] as never,
+        getItemSite: async () => ({ site: 'US', categoryId: '1' }),
         relistFixedPriceItem: async (itemId) => {
           if (refuseRelist.has(itemId))
             throw new TradingApiError('Category is no longer valid.', 'RelistFixedPriceItem', []);
@@ -204,7 +210,11 @@ describe.skipIf(!base)('listing refresh (integration)', () => {
     await runRefresh(deps);
 
     // On, 3 a day: the three oldest due listings.
-    await saveRefreshSettings(db, { enabled: true, dailyLimit: 3, noSaleDays: 60 }, userId);
+    await saveRefreshSettings(
+      db,
+      { enabled: true, dailyLimit: 3, noSaleDays: 60, includeMotors: false },
+      userId,
+    );
     const first = await runRefresh(deps);
     expect(first).toMatchObject({ ended: 2, relisted: 1, notRelisted: 1, notEnded: 1 });
     expect(ended).toEqual(['L1', 'L7']);
@@ -255,5 +265,115 @@ describe.skipIf(!base)('listing refresh (integration)', () => {
     const later = { ...deps, now: () => new Date(now.getTime() + DAY + 60_000) };
     expect(await runRefresh(later)).toMatchObject({ ended: 1, relisted: 1 });
     expect(salsify.get('P9')!['eBay ID']).toBe('N4');
+  });
+});
+
+describe.skipIf(!base)('listing refresh: eBay Motors listings (integration)', () => {
+  let db: Db;
+  let close: () => Promise<void>;
+  beforeAll(async () => {
+    const c = createDb(await freshTestDatabase(base!, 'refresh_motors'), { max: 2 });
+    db = c.db;
+    close = () => c.sql.end();
+  });
+  afterAll(async () => close?.());
+
+  it('leaves Motors listings alone unless picked or included, and relists them through eBay Motors', async () => {
+    const now = new Date('2026-12-22T09:00:00Z');
+    const ago = (d: number) => new Date(now.getTime() - d * DAY);
+    const [role] = await db.insert(appRole).values({ name: 'Manager' }).returning();
+    const [u] = await db
+      .insert(appUser)
+      .values({ email: 'm@example.com', name: 'M', passwordHash: 'x', roleId: role!.id })
+      .returning();
+    await db.insert(ebayListing).values(
+      ['M1', 'M2', 'U1'].map((itemId) => ({
+        itemId,
+        sku: `SKU-${itemId}`,
+        title: itemId,
+        price: '5.00',
+        quantityAvailable: 2,
+        startedAt: ago(100),
+      })),
+    );
+    // M1's site is known from the listing checks; M2's is only found when it is about to end.
+    await db.insert(listingDetail).values({ itemId: 'M1', site: 'eBayMotors' });
+    const motors = new Set(['M1', 'M2', 'X1']);
+    const ended: string[] = [];
+    const calls: string[] = [];
+    let next = 1;
+    const deps: RefreshDeps = {
+      db,
+      now: () => now,
+      fulfillment: { searchOrders: async () => [] },
+      salsify: { getProduct: async () => ({}), updateProduct: async () => undefined },
+      trading: {
+        getActiveListings: async () => [],
+        getItemSite: async (id) => ({
+          site: motors.has(id) ? 'eBayMotors' : 'US',
+          categoryId: '1',
+        }),
+        endItems: async (items) =>
+          items.map((i) => {
+            ended.push(i.itemId);
+            return { itemId: i.itemId, ended: true, endTime: now.toISOString(), error: null };
+          }),
+        relistFixedPriceItem: async (itemId, opts) => {
+          calls.push(`${itemId}@${opts?.siteId}`);
+          // A Motors listing is refused through the US site, as eBay does.
+          if (motors.has(itemId) !== (opts?.siteId === SITE_ID_MOTORS))
+            throw new TradingApiError('Wrong site.', 'RelistFixedPriceItem', []);
+          return { itemId: `N${next++}`, fees: {}, warnings: [] };
+        },
+      },
+    };
+    await saveRefreshSettings(
+      db,
+      { enabled: true, dailyLimit: null, noSaleDays: 60, includeMotors: false },
+      u!.id,
+    );
+    const first = await runRefresh(deps);
+    expect(first).toMatchObject({ ended: 1, relisted: 1, motorsSkipped: 1 });
+    expect(ended).toEqual(['U1']);
+    expect(calls).toEqual(['U1@0']);
+    const cands = await db.select().from(refreshCandidate);
+    expect(cands.map((c) => [c.itemId, c.reason]).sort()).toEqual([
+      ['M1', MOTORS_REASON],
+      ['M2', MOTORS_REASON],
+    ]);
+
+    // Picking one tries it: relisted through eBay Motors.
+    expect(await requestRefresh(db, ['M1'], u!.id)).toBe(1);
+    expect(await runRefresh(deps, { userId: u!.id })).toMatchObject({ requested: 1, relisted: 1 });
+    expect(calls.slice(1)).toEqual(['M1@100']);
+
+    // A listing already ended but not relisted (before this fix) is retried on the right site.
+    const [stuck] = await db
+      .insert(listingRefresh)
+      .values({ oldItemId: 'X1', title: 'X1', status: 'not-relisted', error: 'Wrong site.' })
+      .returning();
+    await runRefresh(deps);
+    expect(calls.slice(2)).toEqual(['X1@100']);
+    const [x] = await db.select().from(listingRefresh).where(eq(listingRefresh.id, stuck!.id));
+    expect(x).toMatchObject({ status: 'relisted', newItemId: 'N3' });
+  });
+
+  it('marks a stuck listing as relisted by hand, or left ended', async () => {
+    const [u] = await db.select().from(appUser);
+    const [a, b] = await db
+      .insert(listingRefresh)
+      .values([
+        { oldItemId: 'Y1', title: 'Y1', status: 'not-relisted' },
+        { oldItemId: 'Y2', title: 'Y2', status: 'not-relisted' },
+      ])
+      .returning();
+    await expect(resolveNotRelisted(db, a!.id, 'abc', u!.id)).rejects.toThrow('9–15 digits');
+    expect(await resolveNotRelisted(db, a!.id, '123456789012', u!.id)).toMatchObject({
+      status: 'relisted',
+      newItemId: '123456789012',
+      salsifyWrittenAt: null,
+    });
+    expect(await resolveNotRelisted(db, b!.id, '', u!.id)).toMatchObject({ status: 'dismissed' });
+    await expect(resolveNotRelisted(db, b!.id, null, u!.id)).rejects.toThrow('no longer waiting');
   });
 });

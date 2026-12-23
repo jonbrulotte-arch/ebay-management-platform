@@ -126,6 +126,7 @@ export async function refreshListingDetails(deps: ListingCheckDeps, limit = DETA
         ean: d.ean,
         mpn: d.mpn,
         brand: d.brand,
+        site: d.site,
         error: null,
         fetchedAt: now,
       };

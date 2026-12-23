@@ -10,6 +10,8 @@ export interface ListingDraft {
   title: string;
   descriptionHtml: string;
   categoryId: string;
+  /** "eBayMotors" for a category in eBay Motors: listed through the eBay Motors site. */
+  site?: 'US' | 'eBayMotors';
   /** 1000 = New. */
   conditionId: number;
   currency: 'USD';
@@ -154,12 +156,17 @@ function nameValueList(specifics: Record<string, string[]>): string {
 
 const money = (n: number) => n.toFixed(2);
 
+/** The Trading API site ID to list a draft on (undefined: the client's default, the US). */
+export const draftSite = (d: Pick<ListingDraft, 'site'>) =>
+  d.site === 'eBayMotors' ? '100' : undefined;
+
 /** The <Item> element for AddFixedPriceItem / VerifyAddFixedPriceItem. */
 export function itemXml(d: ListingDraft): string {
   const parts: string[] = [
     tag('Title', d.title),
     tag('Description', d.descriptionHtml),
     `<PrimaryCategory>${tag('CategoryID', d.categoryId)}</PrimaryCategory>`,
+    ...(d.site === 'eBayMotors' ? [tag('Site', 'eBayMotors')] : []),
     tag('ConditionID', d.conditionId),
     tag('Country', d.location.country),
     tag('Currency', d.currency),

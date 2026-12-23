@@ -28,27 +28,43 @@ interface AspectResponse {
   }[];
 }
 
-/** eBay Taxonomy API, US category tree (0). */
+/** The marketplace whose category tree holds eBay Motors (Parts & Accessories). */
+export const MOTORS_MARKETPLACE = 'EBAY_MOTORS_US';
+
+/** eBay Taxonomy API: the US category tree (0) unless another tree ID is given. */
 export class TaxonomyClient {
   constructor(
     private readonly rest: EbayRestClient,
     private readonly categoryTreeId = '0',
   ) {}
 
-  async aspects(categoryId: string): Promise<CategoryAspect[]> {
+  /** The category tree ID for a marketplace, e.g. EBAY_MOTORS_US. */
+  async defaultTreeId(marketplaceId: string): Promise<string> {
+    const res = await this.rest.get<{ categoryTreeId?: string }>(
+      'api',
+      '/commerce/taxonomy/v1/get_default_category_tree_id',
+      { marketplace_id: marketplaceId },
+    );
+    if (!res.categoryTreeId) throw new Error(`eBay gave no category tree for ${marketplaceId}`);
+    return res.categoryTreeId;
+  }
+
+  async aspects(categoryId: string, treeId = this.categoryTreeId): Promise<CategoryAspect[]> {
     const res = await this.rest.get<AspectResponse>(
       'api',
-      `/commerce/taxonomy/v1/category_tree/${this.categoryTreeId}/get_item_aspects_for_category`,
+      `/commerce/taxonomy/v1/category_tree/${treeId}/get_item_aspects_for_category`,
       { category_id: categoryId },
     );
     return parseAspects(res);
   }
 
   /** The whole category tree, flattened (about 20,000 categories on the US site). */
-  async categories(): Promise<{ version: string; categories: EbayCategory[] }> {
+  async categories(
+    treeId = this.categoryTreeId,
+  ): Promise<{ version: string; categories: EbayCategory[] }> {
     const res = await this.rest.get<{ categoryTreeVersion?: string; rootCategoryNode: TreeNode }>(
       'api',
-      `/commerce/taxonomy/v1/category_tree/${this.categoryTreeId}`,
+      `/commerce/taxonomy/v1/category_tree/${treeId}`,
     );
     return {
       version: res.categoryTreeVersion ?? '',
@@ -57,10 +73,10 @@ export class TaxonomyClient {
   }
 
   /** eBay's suggested categories for a phrase such as a product name. */
-  async suggest(q: string): Promise<CategorySuggestion[]> {
+  async suggest(q: string, treeId = this.categoryTreeId): Promise<CategorySuggestion[]> {
     const res = await this.rest.get<SuggestionResponse>(
       'api',
-      `/commerce/taxonomy/v1/category_tree/${this.categoryTreeId}/get_category_suggestions`,
+      `/commerce/taxonomy/v1/category_tree/${treeId}/get_category_suggestions`,
       { q },
     );
     return parseSuggestions(res);

@@ -1,29 +1,81 @@
 import { and, asc, eq, ilike, inArray, sql } from 'drizzle-orm';
 import { ebayCategory, ebayCategoryAspects, ebayListing, salsifyProduct, type Db } from '@emp/db';
-import type { CategoryAspect, EbayCategory } from '@emp/ebay';
+import { MOTORS_MARKETPLACE, type CategoryAspect, type EbayCategory } from '@emp/ebay';
 import { F } from '@emp/salsify';
 import { list, type Raw } from './map';
 
-/** Replace the stored category tree with a fresh copy from eBay. */
+export const US_TREE_ID = '0';
+/** Shown before the paths of eBay Motors categories, so they can be told apart. */
+export const MOTORS_PATH_PREFIX = 'eBay Motors > ';
+
+export interface CategoryTree {
+  /** '0' for eBay US; eBay Motors' tree ID for its categories. */
+  treeId?: string;
+  version: string;
+  categories: EbayCategory[];
+}
+
+/** Replace the stored category trees (eBay US, and eBay Motors) with fresh copies from eBay. */
 export async function storeCategoryTree(
   db: Db,
-  tree: { version: string; categories: EbayCategory[] },
+  trees: CategoryTree | CategoryTree[],
 ): Promise<number> {
-  if (!tree.categories.length) throw new Error('eBay returned an empty category tree');
+  const list = Array.isArray(trees) ? trees : [trees];
+  if (!list[0]?.categories.length) throw new Error('eBay returned an empty category tree');
   const now = new Date();
+  let count = 0;
   await db.transaction(async (tx) => {
     await tx.delete(ebayCategory);
-    for (let i = 0; i < tree.categories.length; i += 1000) {
-      await tx.insert(ebayCategory).values(
-        tree.categories.slice(i, i + 1000).map((c) => ({
-          ...c,
-          treeVersion: tree.version,
-          updatedAt: now,
-        })),
-      );
+    for (const tree of list) {
+      const treeId = tree.treeId ?? US_TREE_ID;
+      const prefix = treeId === US_TREE_ID ? '' : MOTORS_PATH_PREFIX;
+      for (let i = 0; i < tree.categories.length; i += 1000) {
+        const done = await tx
+          .insert(ebayCategory)
+          .values(
+            tree.categories.slice(i, i + 1000).map((c) => ({
+              ...c,
+              path: prefix && !c.path.startsWith('eBay Motors') ? prefix + c.path : c.path,
+              treeVersion: tree.version,
+              treeId,
+              updatedAt: now,
+            })),
+          )
+          // A category in both trees is kept as the US one.
+          .onConflictDoNothing()
+          .returning({ id: ebayCategory.categoryId });
+        count += done.length;
+      }
     }
   });
-  return tree.categories.length;
+  return count;
+}
+
+/** Load eBay US's category tree and eBay Motors' (if eBay Motors' can't be read, the note says why). */
+export async function fetchCategoryTrees(taxonomy: {
+  categories(treeId?: string): Promise<{ version: string; categories: EbayCategory[] }>;
+  defaultTreeId(marketplaceId: string): Promise<string>;
+}): Promise<{ trees: CategoryTree[]; motorsError: string | null }> {
+  const us = { treeId: US_TREE_ID, ...(await taxonomy.categories(US_TREE_ID)) };
+  try {
+    const motorsId = await taxonomy.defaultTreeId(MOTORS_MARKETPLACE);
+    if (motorsId === US_TREE_ID) return { trees: [us], motorsError: null };
+    return {
+      trees: [us, { treeId: motorsId, ...(await taxonomy.categories(motorsId)) }],
+      motorsError: null,
+    };
+  } catch (e) {
+    return { trees: [us], motorsError: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** The category tree a category is in ('0' = eBay US), or null when it isn't stored. */
+export async function categoryTreeOf(db: Db, categoryId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ treeId: ebayCategory.treeId })
+    .from(ebayCategory)
+    .where(eq(ebayCategory.categoryId, categoryId));
+  return row?.treeId ?? null;
 }
 
 export async function categoryTreeInfo(db: Db) {

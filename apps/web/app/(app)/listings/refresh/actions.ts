@@ -5,6 +5,7 @@ import {
   cancelRefreshRequests,
   getRefreshSettings,
   requestRefresh,
+  resolveNotRelisted,
   MAX_NO_SALE_DAYS,
   REFRESH_PATH,
   saveRefreshSettings,
@@ -41,6 +42,7 @@ export async function saveSettings(form: FormData) {
         enabled: form.get('enabled') === 'on',
         dailyLimit: noLimit ? null : limit,
         noSaleDays: days,
+        includeMotors: form.get('includeMotors') === 'on',
       },
       user.id,
     );
@@ -82,5 +84,20 @@ export async function cancelPicks() {
     const user = await assertPermission('listings.refresh');
     const n = await cancelRefreshRequests(db(), user.id);
     return n ? `Cancelled ${n} pick${n === 1 ? '' : 's'}.` : 'Nothing was waiting.';
+  });
+}
+
+/** A listing ended but not relisted: relisted by hand (with its new item ID), or left ended. */
+export async function resolveStuck(id: number, form: FormData) {
+  await run(`${REFRESH_PATH}?view=problems`, async () => {
+    const user = await assertPermission('listings.refresh');
+    const leave = form.get('leave') === '1';
+    const newItemId = leave ? null : String(form.get('newItemId') ?? '').trim();
+    if (!leave && !newItemId)
+      throw new Error('Enter the new item ID of the listing you relisted, or choose Leave ended.');
+    const row = await resolveNotRelisted(db(), id, newItemId, user.id);
+    return leave
+      ? `${row.oldItemId} is left ended.`
+      : `Saved: ${row.oldItemId} is now ${newItemId}. The next run writes the new eBay ID to Salsify.`;
   });
 }

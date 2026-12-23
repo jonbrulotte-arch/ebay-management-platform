@@ -63,6 +63,7 @@ const REFRESH: Record<string, { label: string; tone: Tone }> = {
   relisted: { label: 'Relisted', tone: 'green' },
   'not-relisted': { label: 'Ended, not relisted', tone: 'red' },
   'not-ended': { label: 'Not ended', tone: 'gray' },
+  dismissed: { label: 'Left ended', tone: 'gray' },
 };
 
 const fieldLabel = (f: string) =>

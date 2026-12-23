@@ -21,7 +21,13 @@ import {
   specificFix,
   type Db,
 } from '@emp/db';
-import { TradingApiError, type FulfillmentClient, type TradingClient } from '@emp/ebay';
+import {
+  SITE_ID_MOTORS,
+  SITE_ID_US,
+  TradingApiError,
+  type FulfillmentClient,
+  type TradingClient,
+} from '@emp/ebay';
 import { syncAlerts, type AlertInput } from '@emp/ops';
 
 export const REFRESH_PATH = '/listings/refresh';
@@ -46,12 +52,18 @@ export interface RefreshSettings {
   dailyLimit: number | null;
   /** Live at least this long with no sale in this many days. */
   noSaleDays: number;
+  /**
+   * Refresh listings in eBay Motors categories too. Off by default: they are relisted through
+   * the eBay Motors site, so try a few with Refresh selected now first.
+   */
+  includeMotors: boolean;
 }
 
 export const DEFAULT_REFRESH_SETTINGS: RefreshSettings = {
   enabled: false,
   dailyLimit: 100,
   noSaleDays: 60,
+  includeMotors: false,
 };
 
 export function normalizeRefreshSettings(raw: unknown): RefreshSettings {
@@ -64,6 +76,7 @@ export function normalizeRefreshSettings(raw: unknown): RefreshSettings {
     dailyLimit:
       r.dailyLimit === null ? null : limit >= 1 ? limit : DEFAULT_REFRESH_SETTINGS.dailyLimit,
     noSaleDays: days >= 1 ? Math.min(days, MAX_NO_SALE_DAYS) : DEFAULT_REFRESH_SETTINGS.noSaleDays,
+    includeMotors: r.includeMotors === true,
   };
 }
 
@@ -84,7 +97,10 @@ export async function saveRefreshSettings(db: Db, s: RefreshSettings, userId: nu
 
 export interface RefreshDeps {
   db: Db;
-  trading: Pick<TradingClient, 'endItems' | 'relistFixedPriceItem' | 'getActiveListings'>;
+  trading: Pick<
+    TradingClient,
+    'endItems' | 'relistFixedPriceItem' | 'getActiveListings' | 'getItemSite'
+  >;
   fulfillment: Pick<FulfillmentClient, 'searchOrders'>;
   salsify: {
     getProduct(id: string): Promise<Record<string, unknown>>;
@@ -94,6 +110,9 @@ export interface RefreshDeps {
 }
 
 const DAY = 86_400_000;
+export const MOTORS_SITE = 'eBayMotors';
+export const MOTORS_REASON =
+  'eBay Motors listing: left alone until Include eBay Motors listings is on in Settings. Tick it and Refresh selected now to try one first.';
 
 // ---------------------------------------------------------------------------------------------
 // The scan
@@ -197,6 +216,16 @@ export async function scanRefresh(
     );
   }
 
+  if (ids.length && !settings.includeMotors) {
+    const motors = await db
+      .select({ id: listingDetail.itemId })
+      .from(listingDetail)
+      .where(and(inArray(listingDetail.itemId, ids), eq(listingDetail.site, MOTORS_SITE)));
+    note(
+      motors.map((m) => m.id),
+      MOTORS_REASON,
+    );
+  }
   const rows = unsold.map((l) => ({
     itemId: l.itemId,
     sku: l.sku,
@@ -295,6 +324,8 @@ export interface RefreshRunResult {
   salsifyFailed: number;
   /** Picked by someone to refresh now. */
   requested?: number;
+  /** eBay Motors listings left alone (Include eBay Motors listings is off). */
+  motorsSkipped?: number;
   /** Why no new listings were ended, if none were. */
   note?: string;
 }
@@ -361,14 +392,16 @@ export async function runRefresh(
     .where(
       and(
         isNotNull(refreshCandidate.requestedAt),
-        eq(refreshCandidate.status, 'due'),
+        or(eq(refreshCandidate.status, 'due'), eq(refreshCandidate.reason, MOTORS_REASON)),
         eq(ebayListing.active, true),
       ),
     )
     .orderBy(asc(refreshCandidate.requestedAt));
   if (requested.length) {
     result.requested = requested.length;
-    await endAndRelist(deps, requested, requested[0]!.requestedBy ?? userId, now, result);
+    await endAndRelist(deps, requested, requested[0]!.requestedBy ?? userId, now, result, {
+      motorsAllowed: true,
+    });
   }
 
   if (opts.scan !== false) result.scanned = await scanRefresh(deps);
@@ -397,7 +430,7 @@ export async function runRefresh(
           .orderBy(asc(refreshCandidate.startedAt), asc(refreshCandidate.itemId))
           .limit(Number.isFinite(room) ? room : 100_000)
       : [];
-    await endAndRelist(deps, due, userId, now, result);
+    await endAndRelist(deps, due, userId, now, result, { motorsAllowed: settings.includeMotors });
   }
 
   const [salsifyOpen] = await db
@@ -430,10 +463,35 @@ async function endAndRelist(
   userId: number | null,
   now: Date,
   result: RefreshRunResult,
+  opts: { motorsAllowed: boolean },
 ) {
   const { db } = deps;
-  for (let i = 0; i < due.length; i += 10) {
-    const batch = due.slice(i, i + 10);
+  // Check each listing's site first: eBay Motors listings are only ended when allowed, as they
+  // have to be relisted through the eBay Motors site.
+  const sites = new Map<string, string | null>();
+  const allowed: typeof due = [];
+  for (const d of due) {
+    let site: string | null = null;
+    try {
+      site = (await deps.trading.getItemSite(d.itemId)).site;
+    } catch (e) {
+      if (!(e instanceof TradingApiError)) throw e;
+    }
+    sites.set(d.itemId, site);
+    if (site)
+      await db.update(listingDetail).set({ site }).where(eq(listingDetail.itemId, d.itemId));
+    if (site === MOTORS_SITE && !opts.motorsAllowed) {
+      result.motorsSkipped = (result.motorsSkipped ?? 0) + 1;
+      await db
+        .update(refreshCandidate)
+        .set({ status: 'skipped', reason: MOTORS_REASON })
+        .where(eq(refreshCandidate.itemId, d.itemId));
+      continue;
+    }
+    allowed.push(d);
+  }
+  for (let i = 0; i < allowed.length; i += 10) {
+    const batch = allowed.slice(i, i + 10);
     const ended = await deps.trading.endItems(
       batch.map((b) => ({ itemId: b.itemId, reason: 'OtherListingError' as const })),
     );
@@ -470,23 +528,47 @@ async function endAndRelist(
         .returning({ id: listingRefresh.id });
       await db.update(ebayListing).set({ active: false }).where(eq(ebayListing.itemId, b.itemId));
       await db.delete(refreshCandidate).where(eq(refreshCandidate.itemId, b.itemId));
-      if (await relist(deps, row!.id, b.itemId, now)) result.relisted++;
+      if (await relist(deps, row!.id, b.itemId, now, sites.get(b.itemId))) result.relisted++;
       else result.notRelisted++;
     }
   }
 }
 
 /** Relist an ended listing; on success, move the platform's records to the new item ID. */
-async function relist(deps: RefreshDeps, id: number, oldItemId: string, now: Date) {
+async function relist(
+  deps: RefreshDeps,
+  id: number,
+  oldItemId: string,
+  now: Date,
+  knownSite?: string | null,
+) {
   const { db } = deps;
-  let newItemId: string;
-  try {
-    newItemId = (await deps.trading.relistFixedPriceItem(oldItemId)).itemId;
-  } catch (e) {
-    if (!(e instanceof TradingApiError)) throw e;
+  let site = knownSite ?? null;
+  if (!site)
+    try {
+      site = (await deps.trading.getItemSite(oldItemId)).site;
+    } catch (e) {
+      if (!(e instanceof TradingApiError)) throw e;
+    }
+  // Relist through the site the listing was on (eBay Motors listings won't relist through the
+  // US site), then the other one if that is refused.
+  const first = site === MOTORS_SITE ? SITE_ID_MOTORS : SITE_ID_US;
+  const attempts = [first, first === SITE_ID_MOTORS ? SITE_ID_US : SITE_ID_MOTORS];
+  const errors: string[] = [];
+  let newItemId: string | null = null;
+  for (const siteId of attempts) {
+    try {
+      newItemId = (await deps.trading.relistFixedPriceItem(oldItemId, { siteId })).itemId;
+      break;
+    } catch (e) {
+      if (!(e instanceof TradingApiError)) throw e;
+      errors.push(`${siteId === SITE_ID_MOTORS ? 'eBay Motors' : 'US site'}: ${e.message}`);
+    }
+  }
+  if (!newItemId) {
     await db
       .update(listingRefresh)
-      .set({ status: 'not-relisted', error: e.message.slice(0, 1000), updatedAt: now })
+      .set({ status: 'not-relisted', error: errors.join(' | ').slice(0, 1000), updatedAt: now })
       .where(eq(listingRefresh.id, id));
     return false;
   }
@@ -677,7 +759,12 @@ export async function requestRefresh(db: Db, itemIds: string[], userId: number) 
   const done = await db
     .update(refreshCandidate)
     .set({ requestedAt: new Date(), requestedBy: userId })
-    .where(and(inArray(refreshCandidate.itemId, ids), eq(refreshCandidate.status, 'due')))
+    .where(
+      and(
+        inArray(refreshCandidate.itemId, ids),
+        or(eq(refreshCandidate.status, 'due'), eq(refreshCandidate.reason, MOTORS_REASON)),
+      ),
+    )
     .returning({ itemId: refreshCandidate.itemId, sku: refreshCandidate.sku });
   if (!done.length) throw new Error('Those listings are no longer due; scan again.');
   await audit(db, {
@@ -702,4 +789,46 @@ export async function cancelRefreshRequests(db: Db, userId: number) {
       details: { items: done.length },
     });
   return done.length;
+}
+
+/**
+ * For a listing ended but not relisted: someone relisted it by hand (give the new item ID: it is
+ * written to Salsify by the next run) or wants it left ended (no new ID). Stops the retries.
+ */
+export async function resolveNotRelisted(
+  db: Db,
+  id: number,
+  newItemId: string | null,
+  userId: number,
+) {
+  const clean = newItemId?.trim() || null;
+  if (clean && !/^\d{9,15}$/.test(clean))
+    throw new Error('The new item ID is the number in the eBay listing’s address (9–15 digits).');
+  const now = new Date();
+  const [row] = await db
+    .update(listingRefresh)
+    .set(
+      clean
+        ? {
+            status: 'relisted',
+            newItemId: clean,
+            relistedAt: now,
+            salsifyWrittenAt: null,
+            salsifyError: null,
+            error: 'Relisted by hand.',
+            userId,
+            updatedAt: now,
+          }
+        : { status: 'dismissed', error: 'Left ended.', userId, updatedAt: now },
+    )
+    .where(and(eq(listingRefresh.id, id), eq(listingRefresh.status, 'not-relisted')))
+    .returning();
+  if (!row) throw new Error('That listing is no longer waiting to be relisted.');
+  await audit(db, {
+    userId,
+    action: 'listings.refresh-resolve',
+    details: { oldItemId: row.oldItemId, newItemId: clean, leftEnded: !clean },
+  });
+  await syncRefreshAlerts(db, now);
+  return row;
 }

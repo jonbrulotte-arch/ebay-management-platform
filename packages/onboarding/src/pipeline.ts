@@ -18,7 +18,7 @@ import {
   type PublishResult,
 } from '@emp/ebay';
 import { F, type RawProduct } from '@emp/salsify';
-import { invalidCategories } from './categories';
+import { categoryTreeOf, invalidCategories, US_TREE_ID } from './categories';
 import { OF } from './fields';
 import { pickShipFrom, type InventoryReader, type ShipFromChoice } from './inventory';
 import {
@@ -49,7 +49,8 @@ export interface OnboardingDeps {
     addFixedPriceItem(d: ListingDraft): Promise<PublishResult & { itemId: string }>;
   };
   /** eBay Taxonomy lookup for a category's item specifics. */
-  fetchAspects: (categoryId: string) => Promise<CategoryAspect[]>;
+  /** treeId: the category tree the category is in ('0' for eBay US, or eBay Motors'). */
+  fetchAspects: (categoryId: string, treeId?: string) => Promise<CategoryAspect[]>;
   /** Salsify onboarding smart list ID (SALSIFY_ONBOARDING_LIST_ID). */
   listId: string | undefined;
   /** Warehouse stock (MANGO_DB_*), to ship from the site with the most; null if not set up. */
@@ -355,6 +356,7 @@ async function deleteEmptyListings(db: Db): Promise<number> {
 async function aspectsFor(
   deps: OnboardingDeps,
   categoryId: string,
+  treeId?: string,
 ): Promise<{ aspects: CategoryAspect[] | null; problem: Problem | null }> {
   const now = deps.now?.() ?? new Date();
   const [cached] = await deps.db
@@ -364,7 +366,7 @@ async function aspectsFor(
   if (cached && now.getTime() - cached.fetchedAt.getTime() < ASPECT_CACHE_DAYS * 86_400_000)
     return { aspects: cached.aspects as CategoryAspect[], problem: null };
   try {
-    const aspects = await deps.fetchAspects(categoryId);
+    const aspects = await deps.fetchAspects(categoryId, treeId);
     await deps.db
       .insert(ebayCategoryAspects)
       .values({ categoryId, aspects, fetchedAt: now })
@@ -497,9 +499,12 @@ export async function mapListing(
   let mapped = run(null);
   let extra: Problem | null = null;
   if (mapped.draft.categoryId) {
-    const a = await aspectsFor(deps, mapped.draft.categoryId);
+    const tree = await categoryTreeOf(db, mapped.draft.categoryId);
+    const a = await aspectsFor(deps, mapped.draft.categoryId, tree ?? undefined);
     extra = a.problem;
     if (a.aspects) mapped = run(a.aspects);
+    // A category from eBay Motors' tree is listed through the eBay Motors site.
+    if (tree && tree !== US_TREE_ID) mapped.draft.site = 'eBayMotors';
   }
   if (extra) mapped.problems.push(extra);
   if (inventory.problem) mapped.problems.push(inventory.problem);

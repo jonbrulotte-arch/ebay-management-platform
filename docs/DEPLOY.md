@@ -762,6 +762,21 @@ the number in each view, each linking to its tab), then a tab for each view (Und
 You’re cheapest, No other sellers, Check failed, All). Each row has both listings linked, the
 prices, shipping, the gap and a coloured status; headers are frozen and filterable.
 
+### eBay Motors listings
+
+Listings in eBay Motors categories (Parts & Accessories, Automotive Tools & Supplies) are on
+eBay's Motors site, not the US one. Ending works from either, but relisting and listing in those
+categories go through eBay Motors (site 100).
+
+- **Onboarding** loads eBay Motors' category tree alongside the US one (paths start with
+  "eBay Motors >"). A product in a Motors category is checked (dry run) and listed through eBay
+  Motors. Load them once with **Onboarding → Settings → Refresh eBay categories** after deploying.
+- **Listing Refresh** checks each listing's site before ending it. Motors listings are skipped
+  (Skipped shows why) until **Include eBay Motors listings** is on in Settings; tick one under
+  Skipped and **Refresh selected now** to try it first. Relisting tries the listing's own site,
+  then the other. A listing that still won't relist can be marked under **Problems**: **Relisted
+  it myself** (with the new item ID; the next run writes it to Salsify) or **Leave ended**.
+
 ### Listings report
 
 **Export report** (top right of every Listings tab, permission `listings.view`) downloads the whole

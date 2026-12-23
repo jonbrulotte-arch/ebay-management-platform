@@ -319,7 +319,7 @@ export const ebayCategoryAspects = pgTable('ebay_category_aspects', {
   fetchedAt: ts('fetched_at').notNull().defaultNow(),
 });
 
-/** eBay's US category tree (Taxonomy API), refreshed weekly, for picking categories by name. */
+/** eBay's US and eBay Motors category trees (Taxonomy API), refreshed weekly, for picking categories. */
 export const ebayCategory = pgTable(
   'ebay_category',
   {
@@ -330,6 +330,8 @@ export const ebayCategory = pgTable(
     leaf: boolean('leaf').notNull(),
     level: integer('level').notNull(),
     treeVersion: text('tree_version').notNull(),
+    /** The category tree it is from: '0' (eBay US) or eBay Motors' tree (listed on eBay Motors). */
+    treeId: text('tree_id').notNull().default('0'),
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },
   (t) => [index('ebay_category_leaf_idx').on(t.leaf)],
@@ -462,6 +464,8 @@ export const listingDetail = pgTable('listing_detail', {
   ean: text('ean'),
   mpn: text('mpn'),
   brand: text('brand'),
+  /** The site the listing is on: "US" or "eBayMotors" (eBay Motors categories). */
+  site: text('site'),
   /** The last GetItem error, if the last fetch failed. */
   error: text('error'),
   fetchedAt: ts('fetched_at').notNull().defaultNow(),

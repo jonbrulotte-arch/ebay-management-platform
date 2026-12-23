@@ -1,11 +1,16 @@
 import { XMLParser } from 'fast-xml-parser';
 import type { LiveListing } from '@emp/core';
 import { ebayHosts, type EbayEnv } from './environment';
-import { itemXml, type ListingDraft } from './listing';
+import { draftSite, itemXml, type ListingDraft } from './listing';
 
 /** Trading API compatibility level; bump deliberately after reading eBay's release notes. */
 export const TRADING_COMPAT_LEVEL = '1349';
-const SITE_ID_US = '0';
+export const SITE_ID_US = '0';
+/** eBay Motors (site code eBayMotors). Listings in eBay Motors categories live on it. */
+export const SITE_ID_MOTORS = '100';
+/** The Trading API site ID for a site code GetItem returns (e.g. "US", "eBayMotors"). */
+export const siteIdForCode = (code: string | null | undefined) =>
+  code === 'eBayMotors' ? SITE_ID_MOTORS : SITE_ID_US;
 
 export class TradingApiError extends Error {
   constructor(
@@ -65,7 +70,7 @@ export class TradingClient {
   async call(
     callName: string,
     innerXml: string,
-    opts: { allowPartial?: boolean } = {},
+    opts: { allowPartial?: boolean; siteId?: string } = {},
   ): Promise<Xml> {
     const token = await this.opts.getAccessToken();
     const body =
@@ -78,7 +83,7 @@ export class TradingClient {
       headers: {
         'Content-Type': 'text/xml',
         'X-EBAY-API-CALL-NAME': callName,
-        'X-EBAY-API-SITEID': this.opts.siteId ?? SITE_ID_US,
+        'X-EBAY-API-SITEID': opts.siteId ?? this.opts.siteId ?? SITE_ID_US,
         'X-EBAY-API-COMPATIBILITY-LEVEL': TRADING_COMPAT_LEVEL,
         'X-EBAY-API-IAF-TOKEN': token,
       },
@@ -112,12 +117,16 @@ export class TradingClient {
 
   /** Check a listing with eBay without creating it. Throws TradingApiError if eBay rejects it. */
   async verifyAddFixedPriceItem(draft: ListingDraft): Promise<PublishResult> {
-    return publishResult(await this.call('VerifyAddFixedPriceItem', itemXml(draft)));
+    return publishResult(
+      await this.call('VerifyAddFixedPriceItem', itemXml(draft), { siteId: draftSite(draft) }),
+    );
   }
 
   /** Create the listing. Throws TradingApiError if eBay rejects it. */
   async addFixedPriceItem(draft: ListingDraft): Promise<PublishResult & { itemId: string }> {
-    const result = publishResult(await this.call('AddFixedPriceItem', itemXml(draft)));
+    const result = publishResult(
+      await this.call('AddFixedPriceItem', itemXml(draft), { siteId: draftSite(draft) }),
+    );
     if (!result.itemId)
       throw new TradingApiError('AddFixedPriceItem returned no ItemID', 'AddFixedPriceItem', []);
     return { ...result, itemId: result.itemId };
@@ -148,9 +157,25 @@ export class TradingClient {
         `<OutputSelector>Item.ItemSpecifics</OutputSelector><OutputSelector>Item.Variations.VariationSpecificsSet</OutputSelector><OutputSelector>Item.PictureDetails</OutputSelector>` +
         `<OutputSelector>Item.WatchCount</OutputSelector><OutputSelector>Item.ProductListingDetails</OutputSelector>` +
         `<OutputSelector>Item.PrimaryCategory</OutputSelector><OutputSelector>Item.ConditionID</OutputSelector>` +
-        `<OutputSelector>Item.SellingStatus.ListingStatus</OutputSelector><OutputSelector>Item.Title</OutputSelector>`,
+        `<OutputSelector>Item.SellingStatus.ListingStatus</OutputSelector><OutputSelector>Item.Title</OutputSelector>` +
+        `<OutputSelector>Item.Site</OutputSelector>`,
     );
     return parseItemDetail(root);
+  }
+
+  /** The site a listing is on ("US", "eBayMotors") and its category; works for ended ones too. */
+  async getItemSite(itemId: string): Promise<{ site: string | null; categoryId: string | null }> {
+    const root = await this.call(
+      'GetItem',
+      `<ItemID>${xmlEscape(itemId)}</ItemID>` +
+        `<OutputSelector>Item.ItemID</OutputSelector><OutputSelector>Item.Site</OutputSelector>` +
+        `<OutputSelector>Item.PrimaryCategory</OutputSelector>`,
+    );
+    const item = (root.Item as Xml | undefined) ?? {};
+    return {
+      site: text(item.Site),
+      categoryId: text((item.PrimaryCategory as Xml | undefined)?.CategoryID),
+    };
   }
 
   /** Listings eBay ended for a policy violation, ending in [from, to) (under 120 days). */
@@ -254,9 +279,16 @@ export class TradingClient {
    * Relist an ended fixed-price listing as it was (RelistFixedPriceItem): eBay gives it a new item
    * ID. Allowed for 90 days after it ended.
    */
-  async relistFixedPriceItem(itemId: string): Promise<PublishResult & { itemId: string }> {
+  async relistFixedPriceItem(
+    itemId: string,
+    opts: { siteId?: string } = {},
+  ): Promise<PublishResult & { itemId: string }> {
     const result = publishResult(
-      await this.call('RelistFixedPriceItem', `<Item><ItemID>${xmlEscape(itemId)}</ItemID></Item>`),
+      await this.call(
+        'RelistFixedPriceItem',
+        `<Item><ItemID>${xmlEscape(itemId)}</ItemID></Item>`,
+        { siteId: opts.siteId },
+      ),
     );
     if (!result.itemId)
       throw new TradingApiError(
@@ -491,6 +523,8 @@ export interface ItemDetail {
   ean: string | null;
   mpn: string | null;
   brand: string | null;
+  /** The site it is on: "US" or "eBayMotors". */
+  site?: string | null;
 }
 
 export interface AdminEndedListing {
@@ -537,6 +571,7 @@ export function parseItemDetail(root: Xml): ItemDetail {
     sku: text(item.SKU),
     title: text(item.Title),
     categoryId: text((item.PrimaryCategory as Xml | undefined)?.CategoryID),
+    site: text(item.Site),
     conditionId: text(item.ConditionID),
     listingStatus: text((item.SellingStatus as Xml | undefined)?.ListingStatus),
     specifics,

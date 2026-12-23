@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, ebayListing, salsifyProduct, type Db } from '@emp/db';
 import { freshTestDatabase } from '@emp/db/testing';
 import {
+  categoryTreeOf,
+  fetchCategoryTrees,
   categoriesUsedByJspCategory,
   categoryDetails,
   categoryTreeInfo,
@@ -93,5 +95,34 @@ describe.skipIf(!base)('eBay categories (integration)', () => {
       { categoryId: '43990', listings: 1 },
     ]);
     expect(used.get('Hand Tools')).toEqual([{ categoryId: '179466', listings: 1 }]);
+  });
+
+  it('stores eBay Motors categories from their own tree, marked and prefixed', async () => {
+    const taxonomy = {
+      defaultTreeId: async (m: string) => (m === 'EBAY_MOTORS_US' ? '100' : '0'),
+      categories: async (treeId?: string) =>
+        treeId === '100'
+          ? {
+              version: 'm1',
+              categories: [
+                cat('6028', 'Parts & Accessories', false),
+                cat('34998', 'Parts & Accessories > Automotive Tools & Supplies', true, '6028'),
+              ],
+            }
+          : { version: 'u1', categories: [cat('42230', 'Home & Garden > Hand Tools')] },
+    };
+    const { trees, motorsError } = await fetchCategoryTrees(taxonomy);
+    expect(motorsError).toBeNull();
+    expect(await storeCategoryTree(db, trees)).toBe(3);
+    expect(await categoryTreeOf(db, '34998')).toBe('100');
+    expect(await categoryTreeOf(db, '42230')).toBe('0');
+    expect(await categoryTreeOf(db, '1')).toBeNull();
+    expect((await searchCategories(db, 'automotive tools'))[0]).toMatchObject({
+      categoryId: '34998',
+      path: 'eBay Motors > Parts & Accessories > Automotive Tools & Supplies',
+    });
+    // If eBay Motors' tree can't be read, the US one is still loaded.
+    const failing = { ...taxonomy, defaultTreeId: async () => Promise.reject(new Error('down')) };
+    expect(await fetchCategoryTrees(failing)).toMatchObject({ motorsError: 'down' });
   });
 });

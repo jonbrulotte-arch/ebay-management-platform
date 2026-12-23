@@ -1,13 +1,14 @@
-import { categoryTreeInfo, storeCategoryTree } from '@emp/onboarding';
+import { categoryTreeInfo, fetchCategoryTrees, storeCategoryTree } from '@emp/onboarding';
 import type { Context } from '../context';
 import { log } from '../log';
 
 /** Weekly: refresh eBay's category tree, used to pick categories by name in onboarding. */
 export async function refreshEbayCategoriesJob(ctx: Context) {
-  const tree = await ctx.taxonomy().categories();
-  const count = await storeCategoryTree(ctx.db, tree);
-  log('info', 'eBay categories refreshed', { count, version: tree.version });
-  return `${count} categories (tree ${tree.version})`;
+  const { trees, motorsError } = await fetchCategoryTrees(ctx.taxonomy());
+  const count = await storeCategoryTree(ctx.db, trees);
+  if (motorsError) log('warn', 'eBay Motors categories not loaded', { err: motorsError });
+  log('info', 'eBay categories refreshed', { count, trees: trees.map((t) => t.treeId) });
+  return `${count} categories (${trees.length === 2 ? 'eBay US and eBay Motors' : 'eBay US only'})`;
 }
 
 /** At startup: load the tree once if it has never been loaded (needs eBay to be connected). */
