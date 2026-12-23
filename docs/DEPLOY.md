@@ -762,6 +762,15 @@ the number in each view, each linking to its tab), then a tab for each view (Und
 You’re cheapest, No other sellers, Check failed, All). Each row has both listings linked, the
 prices, shipping, the gap and a coloured status; headers are frozen and filterable.
 
+### Listings report
+
+**Export report** (top right of every Listings tab, permission `listings.view`) downloads the whole
+Listings section as an Excel workbook: a Summary tab (rows in each tab with links, problems by
+check, store traffic, and the counts by status), then Problems, Performance, Discontinued, Updates
+(to review, sending, refused, skipped, with the eBay and Salsify values), Updates sent, Refresh due
+(due, picked and skipped with why) and Refresh history. Headers are frozen and filterable, eBay
+item IDs are links, statuses are coloured, and dates are Eastern time. Each download is audited.
+
 ### Listing Refresh
 
 **Listings → Refresh** ends and relists listings that have been live for a set number of days
