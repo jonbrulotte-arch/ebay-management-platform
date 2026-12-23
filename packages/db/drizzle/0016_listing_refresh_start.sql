@@ -1,0 +1,1 @@
+ALTER TABLE "ebay_listing" ADD COLUMN "started_at" timestamp with time zone;

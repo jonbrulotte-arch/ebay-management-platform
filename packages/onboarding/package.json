@@ -1,0 +1,20 @@
+{
+  "name": "@emp/onboarding",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@emp/auth": "workspace:*",
+    "@emp/core": "workspace:*",
+    "@emp/db": "workspace:*",
+    "@emp/ebay": "workspace:*",
+    "@emp/salsify": "workspace:*",
+    "drizzle-orm": "^0.45.4"
+  }
+}
