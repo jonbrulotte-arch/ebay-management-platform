@@ -26,6 +26,7 @@ import { syncAlerts, type AlertInput } from '@emp/ops';
 
 export const REFRESH_PATH = '/listings/refresh';
 const SETTINGS_KEY = 'listing-refresh';
+const SCAN_KEY = 'listing-refresh-scan';
 /** eBay's order search covers the last 90 days, so a longer window can't be checked. */
 export const MAX_NO_SALE_DAYS = 90;
 /** The Salsify properties written for a relisted listing. */
@@ -111,12 +112,14 @@ export async function scanRefresh(deps: Pick<RefreshDeps, 'db' | 'fulfillment' |
   const sold = new Set(
     orders.flatMap((o) => (o.lineItems ?? []).map((li) => li.legacyItemId).filter(Boolean)),
   );
-  const live = await db
+  const allLive = await db
     .select()
     .from(ebayListing)
-    .where(and(eq(ebayListing.active, true), isNotNull(ebayListing.startedAt)))
+    .where(eq(ebayListing.active, true))
     .orderBy(asc(ebayListing.startedAt));
-  const unsold = live.filter((l) => l.startedAt! <= since && !sold.has(l.itemId));
+  const live = allLive.filter((l) => l.startedAt);
+  const oldEnough = live.filter((l) => l.startedAt! <= since);
+  const unsold = oldEnough.filter((l) => !sold.has(l.itemId));
   const ids = unsold.map((l) => l.itemId);
 
   const reasons = new Map<string, string>();
@@ -188,7 +191,45 @@ export async function scanRefresh(deps: Pick<RefreshDeps, 'db' | 'fulfillment' |
       await tx.insert(refreshCandidate).values(rows.slice(i, i + 1000));
   });
   const due = rows.filter((r) => r.status === 'due').length;
-  return { live: live.length, orders: orders.length, due, skipped: rows.length - due };
+  const summary: RefreshScanSummary = {
+    at: now.toISOString(),
+    noSaleDays: settings.noSaleDays,
+    orders: orders.length,
+    live: allLive.length,
+    noStartDate: allLive.length - live.length,
+    tooNew: live.length - oldEnough.length,
+    sold: oldEnough.length - unsold.length,
+    due,
+    skipped: rows.length - due,
+  };
+  await db
+    .insert(appSetting)
+    .values({ key: SCAN_KEY, value: summary })
+    .onConflictDoUpdate({ target: appSetting.key, set: { value: summary, updatedAt: now } });
+  return summary;
+}
+
+/** What the last scan found, step by step, so the page can show where listings drop out. */
+export interface RefreshScanSummary {
+  at: string;
+  noSaleDays: number;
+  /** eBay orders in the window. */
+  orders: number;
+  /** Live listings the platform knows. */
+  live: number;
+  /** Live listings with no start date yet (read by the nightly eBay listings job). */
+  noStartDate: number;
+  /** Started within the window. */
+  tooNew: number;
+  /** Old enough, but sold in the window. */
+  sold: number;
+  due: number;
+  skipped: number;
+}
+
+export async function lastRefreshScan(db: Db): Promise<RefreshScanSummary | null> {
+  const [row] = await db.select().from(appSetting).where(eq(appSetting.key, SCAN_KEY));
+  return (row?.value as RefreshScanSummary | undefined) ?? null;
 }
 
 // ---------------------------------------------------------------------------------------------

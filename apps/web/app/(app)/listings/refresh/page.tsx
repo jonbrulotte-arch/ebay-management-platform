@@ -1,7 +1,12 @@
 import Link from 'next/link';
+import { and, eq, isNull } from 'drizzle-orm';
+import { jobRequest } from '@emp/db';
+import { jobHistory } from '@emp/ops';
 import { RefreshCw } from 'lucide-react';
 import {
   getRefreshSettings,
+  lastRefreshScan,
+  type RefreshScanSummary,
   MAX_NO_SALE_DAYS,
   REFRESH_PATH,
   refreshCandidates,
@@ -41,7 +46,16 @@ export default async function RefreshPage({
   const { view: raw, ok, error } = await searchParams;
   const view: View = raw && raw in VIEWS ? (raw as View) : 'due';
   const canManage = can(user, 'listings.refresh');
-  const [settings, counts] = await Promise.all([getRefreshSettings(db()), refreshCounts(db())]);
+  const [settings, counts, scan, [lastRun], waiting] = await Promise.all([
+    getRefreshSettings(db()),
+    refreshCounts(db()),
+    lastRefreshScan(db()),
+    jobHistory(db(), 'listing-refresh', 1),
+    db()
+      .select({ id: jobRequest.id })
+      .from(jobRequest)
+      .where(and(eq(jobRequest.job, 'listing-refresh'), isNull(jobRequest.pickedAt))),
+  ]);
   const tabCount: Partial<Record<View, number>> = {
     due: counts.due,
     skipped: counts.skipped,
@@ -105,6 +119,13 @@ export default async function RefreshPage({
           <span className="text-gray-500"> Not scanned yet.</span>
         )}
       </div>
+
+      <ScanCard
+        scan={scan}
+        days={settings.noSaleDays}
+        waiting={waiting.length > 0}
+        lastRun={lastRun ?? null}
+      />
 
       <nav className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
         {(Object.keys(VIEWS) as View[]).map((v) => (
@@ -377,5 +398,101 @@ function EbayLink({ itemId, title }: { itemId: string; title: string }) {
       </a>
       {title !== itemId ? <div className="text-xs text-gray-500">{itemId}</div> : null}
     </>
+  );
+}
+
+function ScanCard({
+  scan,
+  days,
+  waiting,
+  lastRun,
+}: {
+  scan: RefreshScanSummary | null;
+  days: number;
+  waiting: boolean;
+  lastRun: {
+    status: string;
+    summary: string | null;
+    error: string | null;
+    startedAt: Date;
+    finishedAt: Date | null;
+  } | null;
+}) {
+  const steps: { label: string; value: number; minus?: boolean; tone?: string }[] = scan
+    ? [
+        { label: 'Live listings', value: scan.live },
+        { label: 'No start date yet', value: scan.noStartDate, minus: true },
+        { label: `Started in the last ${scan.noSaleDays} days`, value: scan.tooNew, minus: true },
+        { label: `Sold in the last ${scan.noSaleDays} days`, value: scan.sold, minus: true },
+        { label: 'Skipped (see Skipped)', value: scan.skipped, minus: true },
+        { label: 'Due', value: scan.due, tone: 'text-blue-700' },
+      ]
+    : [];
+  return (
+    <Card>
+      <CardContent className="space-y-3 p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold text-gray-900">How the last scan went</h2>
+          <div className="text-xs text-gray-500">
+            {waiting ? (
+              <Badge variant="warning">Run waiting to start</Badge>
+            ) : lastRun ? (
+              <>
+                Last run {formatDateTime(lastRun.startedAt)}:{' '}
+                {lastRun.status === 'failed' ? (
+                  <Badge variant="destructive">Failed</Badge>
+                ) : lastRun.status === 'running' ? (
+                  <Badge variant="secondary">Running</Badge>
+                ) : (
+                  <Badge variant="success">OK</Badge>
+                )}
+              </>
+            ) : (
+              'Never run.'
+            )}
+          </div>
+        </div>
+        {lastRun?.status === 'failed' && lastRun.error ? (
+          <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{lastRun.error}</p>
+        ) : null}
+        {scan ? (
+          <>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              {steps.map((st) => (
+                <div key={st.label} className="rounded-md border border-gray-200 px-3 py-2">
+                  <div className="text-xs text-gray-500">{st.label}</div>
+                  <div className={cn('text-lg font-semibold text-gray-900', st.tone)}>
+                    {st.minus && st.value ? '−' : ''}
+                    {st.value.toLocaleString('en-US')}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-gray-500">
+              Scanned {formatDateTime(new Date(scan.at))} with {scan.noSaleDays} days, using{' '}
+              {scan.orders.toLocaleString('en-US')} eBay order
+              {scan.orders === 1 ? '' : 's'} from that time.
+              {scan.noSaleDays !== days
+                ? ` The setting is now ${days} days: the next run uses that.`
+                : ''}
+            </p>
+            {scan.noStartDate ? (
+              <p className="rounded-md bg-yellow-50 px-3 py-2 text-sm text-yellow-900">
+                {scan.noStartDate.toLocaleString('en-US')} live listing
+                {scan.noStartDate === 1 ? ' has' : 's have'} no start date yet, so{' '}
+                {scan.noStartDate === 1 ? 'it isn’t' : 'they aren’t'} considered. Start dates come
+                from the eBay listings sync job (nightly at 2:45 AM); run it from Scheduled jobs,
+                then Run now here.
+              </p>
+            ) : null}
+          </>
+        ) : (
+          <p className="text-sm text-gray-500">
+            No scan yet. Run now scans straight away; while Listing Refresh is off it only finds
+            listings and ends nothing.
+          </p>
+        )}
+      </CardContent>
+    </Card>
   );
 }

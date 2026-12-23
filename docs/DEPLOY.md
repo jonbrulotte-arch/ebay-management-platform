@@ -787,7 +787,9 @@ Turn it on, and set the days and the daily limit, in **Refresh → Settings** (p
 `listings.refresh`: Admins and Managers). **Run now** runs it straight away. A relisted listing
 starts over on eBay: its watchers, sold count and search history don't carry over. **Refreshed**
 is the history (old and new eBay IDs, Salsify result); **Problems** shows what's still being
-retried. The listing start dates come from the nightly eBay listings read, so the first scan finds
+retried. **How the last scan went** shows where listings drop out (no start date yet, started
+within the window, sold within it, skipped) and the last run's result or error; to try it out,
+leave it off, set a short window such as 3 days and **Run now**. The listing start dates come from the nightly eBay listings read, so the first scan finds
 listings only after that job has run once with this version.
 
 ### Listing updates

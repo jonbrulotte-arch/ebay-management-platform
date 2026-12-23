@@ -18,6 +18,7 @@ import { freshTestDatabase } from '@emp/db/testing';
 import { TradingApiError, type FulfillmentOrder } from '@emp/ebay';
 import {
   getRefreshSettings,
+  lastRefreshScan,
   normalizeRefreshSettings,
   refreshCounts,
   runRefresh,
@@ -87,6 +88,7 @@ describe.skipIf(!base)('listing refresh (integration)', () => {
       listing('L8', 65), // eBay refuses to end it the first time
       listing('L9', 64), // due, over the daily limit
       listing('LX', 200, { active: false }), // ended already
+      listing('L0', 0, { startedAt: null }), // start date not read yet
     ]);
     await db.insert(discontinuedListing).values({ itemId: 'L4', title: 'x', status: 'ready' });
     await db
@@ -143,7 +145,15 @@ describe.skipIf(!base)('listing refresh (integration)', () => {
     // Off: the run only scans.
     const off = await runRefresh(deps);
     expect(off).toMatchObject({ ended: 0, note: 'Listing Refresh is off: nothing was ended.' });
-    expect(off.scanned).toMatchObject({ due: 4, skipped: 3 });
+    expect(off.scanned).toMatchObject({
+      live: 10,
+      noStartDate: 1,
+      tooNew: 1,
+      sold: 1,
+      due: 4,
+      skipped: 3,
+    });
+    expect(await lastRefreshScan(db)).toMatchObject({ due: 4, noSaleDays: 60, orders: 1 });
     const cands = await db.select().from(refreshCandidate);
     expect(Object.fromEntries(cands.map((c) => [c.itemId, c.reason ?? c.status]))).toMatchObject({
       L1: 'due',
