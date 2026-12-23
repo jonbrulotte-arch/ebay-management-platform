@@ -1,5 +1,5 @@
 /** Listing Refresh against a database (TEST_DATABASE_URL). */
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   alert,
@@ -19,6 +19,7 @@ import { TradingApiError, type FulfillmentOrder } from '@emp/ebay';
 import {
   getRefreshSettings,
   lastRefreshScan,
+  requestRefresh,
   normalizeRefreshSettings,
   refreshCounts,
   runRefresh,
@@ -171,6 +172,36 @@ describe.skipIf(!base)('listing refresh (integration)', () => {
       L9: 'due',
     });
     expect(ended).toEqual([]);
+
+    // Off, but two listings picked to refresh now: only those, and a skipped one can't be picked.
+    await expect(requestRefresh(db, ['L5'], userId)).rejects.toThrow('no longer due');
+    expect(await requestRefresh(db, ['L9', 'L8', 'L5'], userId)).toBe(2);
+    refuseEnd = new Set();
+    const picked = await runRefresh(deps, { userId });
+    expect(picked).toMatchObject({ requested: 2, ended: 2, relisted: 2 });
+    expect(picked.note).toContain('only the listings picked');
+    expect(ended.sort()).toEqual(['L8', 'L9']);
+    expect(salsify.get('P9')!['eBay ID']).toBe('N2');
+    const again = await runRefresh(deps);
+    expect([again.ended, again.requested]).toEqual([0, undefined]);
+    // Undo the picks so the rest of the test runs as before.
+    await db.delete(listingRefresh);
+    await db.delete(alert);
+    await db
+      .update(ebayListing)
+      .set({ active: true })
+      .where(inArray(ebayListing.itemId, ['L8', 'L9']));
+    await db.delete(ebayListing).where(inArray(ebayListing.itemId, ['N1', 'N2']));
+    salsify.set('P9', { 'salsify:id': 'P9', 'Part Number': 'other', 'eBay ID': 'L9' });
+    await db
+      .update(salsifyProduct)
+      .set({ raw: salsify.get('P9')! })
+      .where(eq(salsifyProduct.salsifyId, 'P9'));
+    ended.length = 0;
+    relisted.length = 0;
+    next = 1;
+    refuseEnd = new Set(['L8']);
+    await runRefresh(deps);
 
     // On, 3 a day: the three oldest due listings.
     await saveRefreshSettings(db, { enabled: true, dailyLimit: 3, noSaleDays: 60 }, userId);

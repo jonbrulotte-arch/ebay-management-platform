@@ -702,6 +702,9 @@ export const refreshCandidate = pgTable('refresh_candidate', {
   status: text('status').notNull(), // due | skipped
   reason: text('reason'),
   scannedAt: ts('scanned_at').notNull().defaultNow(),
+  /** Picked by someone to refresh now (Refresh selected now), whether or not it is switched on. */
+  requestedAt: ts('requested_at'),
+  requestedBy: integer('requested_by'),
 });
 
 /**

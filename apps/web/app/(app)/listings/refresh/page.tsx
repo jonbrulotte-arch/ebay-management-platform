@@ -2,9 +2,10 @@ import Link from 'next/link';
 import { and, eq, isNull } from 'drizzle-orm';
 import { jobRequest } from '@emp/db';
 import { jobHistory } from '@emp/ops';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Search } from 'lucide-react';
 import {
   getRefreshSettings,
+  MAX_REQUEST,
   lastRefreshScan,
   type RefreshScanSummary,
   MAX_NO_SALE_DAYS,
@@ -16,13 +17,14 @@ import {
 import { Label, SubmitButton } from '@/components/form';
 import { EmptyRow, Page, Table, Td, Th, Tr } from '@/components/page';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { can, requireUser } from '@/lib/auth';
 import { db } from '@/lib/server';
 import { cn, formatDate, formatDateTime } from '@/lib/utils';
 import { ListingsTabs } from '../tabs';
-import { runNow, saveSettings } from './actions';
+import { cancelPicks, refreshSelected, runNow, saveSettings } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,10 +42,10 @@ const DAY = 86_400_000;
 export default async function RefreshPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; ok?: string; error?: string }>;
+  searchParams: Promise<{ view?: string; q?: string; ok?: string; error?: string }>;
 }) {
   const user = await requireUser('listings.view');
-  const { view: raw, ok, error } = await searchParams;
+  const { view: raw, q = '', ok, error } = await searchParams;
   const view: View = raw && raw in VIEWS ? (raw as View) : 'due';
   const canManage = can(user, 'listings.refresh');
   const [settings, counts, scan, [lastRun], waiting] = await Promise.all([
@@ -161,7 +163,7 @@ export default async function RefreshPage({
       {view === 'settings' ? (
         <SettingsCard settings={settings} canManage={canManage} />
       ) : view === 'due' || view === 'skipped' ? (
-        <Candidates status={view} days={settings.noSaleDays} />
+        <Candidates status={view} days={settings.noSaleDays} q={q} canManage={canManage} />
       ) : (
         <History problems={view === 'problems'} />
       )}
@@ -169,52 +171,142 @@ export default async function RefreshPage({
   );
 }
 
-async function Candidates({ status, days }: { status: 'due' | 'skipped'; days: number }) {
-  const rows = (await refreshCandidates(db())).filter((r) => r.status === status);
+async function Candidates({
+  status,
+  days,
+  q,
+  canManage,
+}: {
+  status: 'due' | 'skipped';
+  days: number;
+  q: string;
+  canManage: boolean;
+}) {
+  const all = (await refreshCandidates(db())).filter((r) => r.status === status);
+  const needle = q.trim().toLowerCase();
+  const matching = needle
+    ? all.filter(
+        (r) =>
+          r.itemId.includes(needle) ||
+          (r.sku ?? '').toLowerCase().includes(needle) ||
+          r.title.toLowerCase().includes(needle),
+      )
+    : all;
+  const rows = matching.slice(0, 1000);
+  const picked = all.filter((r) => r.requestedAt).length;
+  const pickable = status === 'due' && canManage;
   const now = Date.now();
+  const cols = (status === 'skipped' ? 6 : 5) + (pickable ? 1 : 0);
   return (
     <>
       <p className="text-sm text-gray-700">
         {status === 'due'
           ? `Live ${days}+ days with no sale in the last ${days} days, oldest first: the next run ends and relists these, up to the daily limit.`
           : `No sale in ${days} days, but left alone, for the reason shown.`}
+        {pickable
+          ? ` To try it on a few listings first, tick them (up to ${MAX_REQUEST}) and Refresh selected now: that works even while Listing Refresh is off.`
+          : ''}
       </p>
-      <Table>
-        <thead>
-          <tr>
-            <Th>Listing</Th>
-            <Th>SKU</Th>
-            <Th>Live since</Th>
-            <Th className="text-right">Days live</Th>
-            <Th className="text-right">Quantity</Th>
-            {status === 'skipped' ? <Th>Why</Th> : null}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length ? (
-            rows.map((r) => (
-              <Tr key={r.itemId}>
-                <Td className="min-w-64">
-                  <EbayLink itemId={r.itemId} title={r.title} />
-                </Td>
-                <Td className="whitespace-nowrap">{r.sku ?? '—'}</Td>
-                <Td className="whitespace-nowrap text-gray-500">{formatDate(r.startedAt)}</Td>
-                <Td className="text-right">
-                  {r.startedAt ? Math.floor((now - r.startedAt.getTime()) / DAY) : '—'}
-                </Td>
-                <Td className="text-right">{r.quantity ?? '—'}</Td>
-                {status === 'skipped' ? (
-                  <Td className="max-w-md text-gray-700">{r.reason}</Td>
-                ) : null}
-              </Tr>
-            ))
-          ) : (
-            <EmptyRow cols={status === 'skipped' ? 6 : 5}>
-              {status === 'due' ? 'No listing is due.' : 'None skipped.'}
-            </EmptyRow>
-          )}
-        </tbody>
-      </Table>
+      <form action={REFRESH_PATH} className="flex flex-wrap items-center gap-3">
+        {status !== 'due' ? <input type="hidden" name="view" value={status} /> : null}
+        <Input
+          name="q"
+          defaultValue={q}
+          placeholder="Search SKU, title or item ID"
+          className="w-80"
+          aria-label="Search listings"
+        />
+        <Button type="submit" variant="outline">
+          <Search className="h-4 w-4" />
+          Search
+        </Button>
+        {needle ? (
+          <span className="text-sm text-gray-500">
+            {matching.length.toLocaleString('en-US')} of {all.length.toLocaleString('en-US')}
+          </span>
+        ) : null}
+      </form>
+      {pickable && picked ? (
+        <form
+          action={cancelPicks}
+          className="flex flex-wrap items-center gap-3 rounded-md bg-blue-50 px-4 py-2 text-sm text-blue-900"
+        >
+          {picked} listing{picked === 1 ? ' is' : 's are'} waiting to be refreshed by the run.
+          <SubmitButton variant="outline" size="sm" pending="Cancelling…">
+            Cancel
+          </SubmitButton>
+        </form>
+      ) : null}
+      <form action={refreshSelected} className="space-y-3">
+        {pickable && rows.length ? (
+          <SubmitButton pending="Asking…">
+            <RefreshCw className="h-4 w-4" />
+            Refresh selected now
+          </SubmitButton>
+        ) : null}
+        <Table>
+          <thead>
+            <tr>
+              {pickable ? <Th className="w-8" /> : null}
+              <Th>Listing</Th>
+              <Th>SKU</Th>
+              <Th>Live since</Th>
+              <Th className="text-right">Days live</Th>
+              <Th className="text-right">Quantity</Th>
+              {status === 'skipped' ? <Th>Why</Th> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length ? (
+              rows.map((r) => (
+                <Tr key={r.itemId}>
+                  {pickable ? (
+                    <Td>
+                      {r.requestedAt ? (
+                        <Badge variant="default">Waiting</Badge>
+                      ) : (
+                        <input
+                          type="checkbox"
+                          name="item"
+                          value={r.itemId}
+                          aria-label={`Refresh ${r.sku ?? r.itemId}`}
+                          className="h-4 w-4 rounded border-gray-300 text-blue-600"
+                        />
+                      )}
+                    </Td>
+                  ) : null}
+                  <Td className="min-w-64">
+                    <EbayLink itemId={r.itemId} title={r.title} />
+                  </Td>
+                  <Td className="whitespace-nowrap">{r.sku ?? '—'}</Td>
+                  <Td className="whitespace-nowrap text-gray-500">{formatDate(r.startedAt)}</Td>
+                  <Td className="text-right">
+                    {r.startedAt ? Math.floor((now - r.startedAt.getTime()) / DAY) : '—'}
+                  </Td>
+                  <Td className="text-right">{r.quantity ?? '—'}</Td>
+                  {status === 'skipped' ? (
+                    <Td className="max-w-md text-gray-700">{r.reason}</Td>
+                  ) : null}
+                </Tr>
+              ))
+            ) : (
+              <EmptyRow cols={cols}>
+                {needle
+                  ? 'Nothing matches.'
+                  : status === 'due'
+                    ? 'No listing is due.'
+                    : 'None skipped.'}
+              </EmptyRow>
+            )}
+          </tbody>
+        </Table>
+        {matching.length > rows.length ? (
+          <p className="text-sm text-gray-500">
+            Showing the first {rows.length.toLocaleString('en-US')} of{' '}
+            {matching.length.toLocaleString('en-US')}; search to narrow it down.
+          </p>
+        ) : null}
+      </form>
     </>
   );
 }

@@ -127,6 +127,13 @@
       "when": 1797970021139,
       "tag": "0017_listing_refresh",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797987085409,
+      "tag": "0018_refresh_pick",
+      "breakpoints": true
     }
   ]
 }

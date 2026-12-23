@@ -207,6 +207,17 @@ export async function scanRefresh(
     reason: reasons.get(l.itemId) ?? null,
     scannedAt: now,
   }));
+  // Picks made while a run was going are kept for the listings that are still due.
+  const picks = new Map(
+    (await db.select().from(refreshCandidate).where(isNotNull(refreshCandidate.requestedAt))).map(
+      (p) => [p.itemId, p],
+    ),
+  );
+  for (const r of rows) {
+    const p = picks.get(r.itemId);
+    if (p && r.status === 'due')
+      Object.assign(r, { requestedAt: p.requestedAt, requestedBy: p.requestedBy });
+  }
   await db.transaction(async (tx) => {
     await tx.delete(refreshCandidate);
     for (let i = 0; i < rows.length; i += 1000)
@@ -282,6 +293,8 @@ export interface RefreshRunResult {
   notRelisted: number;
   notEnded: number;
   salsifyFailed: number;
+  /** Picked by someone to refresh now. */
+  requested?: number;
   /** Why no new listings were ended, if none were. */
   note?: string;
 }
@@ -334,10 +347,37 @@ export async function runRefresh(
     if (!stuck.some((s) => s.id === r.id) && !(await writeToSalsify(deps, r.id, now)))
       result.salsifyFailed++;
 
+  // 3. Listings someone picked to refresh now: done whether or not it is switched on, and not
+  //    counted against the daily limit's room (they are counted in the 24 hours after).
+  const requested = await db
+    .select({
+      itemId: refreshCandidate.itemId,
+      sku: refreshCandidate.sku,
+      title: refreshCandidate.title,
+      requestedBy: refreshCandidate.requestedBy,
+    })
+    .from(refreshCandidate)
+    .innerJoin(ebayListing, eq(ebayListing.itemId, refreshCandidate.itemId))
+    .where(
+      and(
+        isNotNull(refreshCandidate.requestedAt),
+        eq(refreshCandidate.status, 'due'),
+        eq(ebayListing.active, true),
+      ),
+    )
+    .orderBy(asc(refreshCandidate.requestedAt));
+  if (requested.length) {
+    result.requested = requested.length;
+    await endAndRelist(deps, requested, requested[0]!.requestedBy ?? userId, now, result);
+  }
+
   if (opts.scan !== false) result.scanned = await scanRefresh(deps);
 
   const settings = await getRefreshSettings(db);
-  if (!settings.enabled) result.note = 'Listing Refresh is off: nothing was ended.';
+  if (!settings.enabled)
+    result.note = requested.length
+      ? 'Listing Refresh is off: only the listings picked to refresh now were ended.'
+      : 'Listing Refresh is off: nothing was ended.';
   else {
     const room =
       settings.dailyLimit === null
@@ -357,48 +397,7 @@ export async function runRefresh(
           .orderBy(asc(refreshCandidate.startedAt), asc(refreshCandidate.itemId))
           .limit(Number.isFinite(room) ? room : 100_000)
       : [];
-    for (let i = 0; i < due.length; i += 10) {
-      const batch = due.slice(i, i + 10);
-      const ended = await deps.trading.endItems(
-        batch.map((b) => ({ itemId: b.itemId, reason: 'OtherListingError' as const })),
-      );
-      for (const b of batch) {
-        const e = ended.find((x) => x.itemId === b.itemId);
-        if (!e?.ended) {
-          result.notEnded++;
-          await db.insert(listingRefresh).values({
-            oldItemId: b.itemId,
-            sku: b.sku,
-            title: b.title,
-            status: 'not-ended',
-            error: e?.error ?? 'eBay gave no answer for this listing.',
-            userId,
-            createdAt: now,
-            updatedAt: now,
-          });
-          // Left as it is on eBay; it stays a candidate for the next run.
-          continue;
-        }
-        result.ended++;
-        const [row] = await db
-          .insert(listingRefresh)
-          .values({
-            oldItemId: b.itemId,
-            sku: b.sku,
-            title: b.title,
-            status: 'not-relisted',
-            endedAt: e.endTime ? new Date(e.endTime) : now,
-            userId,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .returning({ id: listingRefresh.id });
-        await db.update(ebayListing).set({ active: false }).where(eq(ebayListing.itemId, b.itemId));
-        await db.delete(refreshCandidate).where(eq(refreshCandidate.itemId, b.itemId));
-        if (await relist(deps, row!.id, b.itemId, now)) result.relisted++;
-        else result.notRelisted++;
-      }
-    }
+    await endAndRelist(deps, due, userId, now, result);
   }
 
   const [salsifyOpen] = await db
@@ -407,7 +406,7 @@ export async function runRefresh(
     .where(and(eq(listingRefresh.status, 'relisted'), isNotNull(listingRefresh.salsifyError)));
   result.salsifyFailed = salsifyOpen?.n ?? 0;
   await syncRefreshAlerts(db, now);
-  if (result.ended || result.retried)
+  if (result.ended || result.retried || result.notEnded)
     await audit(db, {
       userId,
       action: 'listings.refresh',
@@ -417,10 +416,64 @@ export async function runRefresh(
         notRelisted: result.notRelisted,
         notEnded: result.notEnded,
         retried: result.retried,
+        requested: result.requested ?? 0,
         auto: userId === null,
       },
     });
   return result;
+}
+
+/** End listings (10 a call) and relist each one that ended at once. */
+async function endAndRelist(
+  deps: RefreshDeps,
+  due: { itemId: string; sku: string | null; title: string }[],
+  userId: number | null,
+  now: Date,
+  result: RefreshRunResult,
+) {
+  const { db } = deps;
+  for (let i = 0; i < due.length; i += 10) {
+    const batch = due.slice(i, i + 10);
+    const ended = await deps.trading.endItems(
+      batch.map((b) => ({ itemId: b.itemId, reason: 'OtherListingError' as const })),
+    );
+    for (const b of batch) {
+      const e = ended.find((x) => x.itemId === b.itemId);
+      if (!e?.ended) {
+        result.notEnded++;
+        await db.insert(listingRefresh).values({
+          oldItemId: b.itemId,
+          sku: b.sku,
+          title: b.title,
+          status: 'not-ended',
+          error: e?.error ?? 'eBay gave no answer for this listing.',
+          userId,
+          createdAt: now,
+          updatedAt: now,
+        });
+        // Left as it is on eBay; it stays a candidate for the next run.
+        continue;
+      }
+      result.ended++;
+      const [row] = await db
+        .insert(listingRefresh)
+        .values({
+          oldItemId: b.itemId,
+          sku: b.sku,
+          title: b.title,
+          status: 'not-relisted',
+          endedAt: e.endTime ? new Date(e.endTime) : now,
+          userId,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning({ id: listingRefresh.id });
+      await db.update(ebayListing).set({ active: false }).where(eq(ebayListing.itemId, b.itemId));
+      await db.delete(refreshCandidate).where(eq(refreshCandidate.itemId, b.itemId));
+      if (await relist(deps, row!.id, b.itemId, now)) result.relisted++;
+      else result.notRelisted++;
+    }
+  }
 }
 
 /** Relist an ended listing; on success, move the platform's records to the new item ID. */
@@ -608,4 +661,45 @@ export async function refreshCounts(db: Db, now = new Date()) {
     all: h?.all ?? 0,
     usedToday: await usedToday(db, now),
   };
+}
+
+/** Most listings that can be picked to refresh in one go. */
+export const MAX_REQUEST = 25;
+
+/**
+ * Mark due listings to be refreshed by the next run (which the caller starts), whether or not
+ * Listing Refresh is switched on.
+ */
+export async function requestRefresh(db: Db, itemIds: string[], userId: number) {
+  const ids = [...new Set(itemIds)];
+  if (!ids.length) throw new Error('Tick the listings to refresh first.');
+  if (ids.length > MAX_REQUEST) throw new Error(`Pick at most ${MAX_REQUEST} listings at a time.`);
+  const done = await db
+    .update(refreshCandidate)
+    .set({ requestedAt: new Date(), requestedBy: userId })
+    .where(and(inArray(refreshCandidate.itemId, ids), eq(refreshCandidate.status, 'due')))
+    .returning({ itemId: refreshCandidate.itemId, sku: refreshCandidate.sku });
+  if (!done.length) throw new Error('Those listings are no longer due; scan again.');
+  await audit(db, {
+    userId,
+    action: 'listings.refresh-request',
+    details: { items: done.map((d) => `${d.itemId}${d.sku ? ` (${d.sku})` : ''}`) },
+  });
+  return done.length;
+}
+
+/** Take a pick back before the run gets to it. */
+export async function cancelRefreshRequests(db: Db, userId: number) {
+  const done = await db
+    .update(refreshCandidate)
+    .set({ requestedAt: null, requestedBy: null })
+    .where(isNotNull(refreshCandidate.requestedAt))
+    .returning({ itemId: refreshCandidate.itemId });
+  if (done.length)
+    await audit(db, {
+      userId,
+      action: 'listings.refresh-request-cancel',
+      details: { items: done.length },
+    });
+  return done.length;
 }

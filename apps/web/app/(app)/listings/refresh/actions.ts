@@ -2,7 +2,9 @@
 
 import { requestJobRun } from '@emp/ops';
 import {
+  cancelRefreshRequests,
   getRefreshSettings,
+  requestRefresh,
   MAX_NO_SALE_DAYS,
   REFRESH_PATH,
   saveRefreshSettings,
@@ -60,5 +62,25 @@ export async function runNow() {
     return settings.enabled
       ? 'Running Listing Refresh now: due listings are ended and relisted, up to the daily limit. Refresh in a few minutes.'
       : 'Scanning now (Listing Refresh is off, so nothing is ended). Refresh in a minute.';
+  });
+}
+
+/** Refresh the ticked listings now, whether or not Listing Refresh is switched on. */
+export async function refreshSelected(form: FormData) {
+  await run(REFRESH_PATH, async () => {
+    const user = await assertPermission('listings.refresh');
+    const ids = form.getAll('item').map(String).filter(Boolean);
+    const n = await requestRefresh(db(), ids, user.id);
+    await requestJobRun(db(), 'listing-refresh', user.id);
+    return `Refreshing ${n} listing${n === 1 ? '' : 's'} now: ${n === 1 ? 'it is' : 'they are'} ended and relisted at the start of the run, then shown under Refreshed. Reload in a minute or two.`;
+  });
+}
+
+/** Take back picks the run hasn't got to yet. */
+export async function cancelPicks() {
+  await run(REFRESH_PATH, async () => {
+    const user = await assertPermission('listings.refresh');
+    const n = await cancelRefreshRequests(db(), user.id);
+    return n ? `Cancelled ${n} pick${n === 1 ? '' : 's'}.` : 'Nothing was waiting.';
   });
 }

@@ -789,7 +789,9 @@ starts over on eBay: its watchers, sold count and search history don't carry ove
 is the history (old and new eBay IDs, Salsify result); **Problems** shows what's still being
 retried. **How the last scan went** shows where listings drop out (no start date yet, started
 within the window, sold within it, skipped) and the last run's result or error; to try it out,
-leave it off, set a short window such as 3 days and **Run now**. The listing start dates come from the nightly eBay listings read, so the first scan finds
+leave it off, set a short window such as 3 days and **Run now**. To try the end-and-relist on a few listings, search
+**Due** by SKU, tick up to 25 and **Refresh selected now**: the worker refreshes just those straight
+away, even while Listing Refresh is off (**Cancel** takes picks back before the run gets to them). The listing start dates come from the nightly eBay listings read, so the first scan finds
 listings only after that job has run once with this version.
 
 ### Listing updates
